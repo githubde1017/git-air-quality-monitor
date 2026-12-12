@@ -1,0 +1,35 @@
+date,commit,metric,value,command
+2026-12-13,2be2cab(main),load_ms_delay500_run1,6768,node tests/perf.mjs --root <main 匯出> --api <錄製> --runs 3 --delay 500 --label before
+2026-12-13,2be2cab(main),load_ms_delay500_run2,6727,同上
+2026-12-13,2be2cab(main),load_ms_delay500_run3,6744,同上
+2026-12-13,2be2cab(main),longtask_total_ms_delay500_run1,383,同上
+2026-12-13,2be2cab(main),longtask_total_ms_delay500_run2,416,同上
+2026-12-13,2be2cab(main),longtask_total_ms_delay500_run3,444,同上
+2026-12-13,2be2cab(main),switch_mean_ms_delay500_run1,45.1,同上
+2026-12-13,2be2cab(main),switch_mean_ms_delay500_run2,47.2,同上
+2026-12-13,2be2cab(main),switch_mean_ms_delay500_run3,43.0,同上
+2026-12-13,2be2cab(main),switch_longtask_ms_per_switch_avg3,29.3,同上
+2026-12-13,2ddf0ce,load_ms_delay500_run1,6223,node tests/perf.mjs --root . --api <錄製> --runs 3 --delay 500 --label after
+2026-12-13,2ddf0ce,load_ms_delay500_run2,6292,同上
+2026-12-13,2ddf0ce,load_ms_delay500_run3,6184,同上
+2026-12-13,2ddf0ce,longtask_total_ms_delay500_run1,66,同上
+2026-12-13,2ddf0ce,longtask_total_ms_delay500_run2,68,同上
+2026-12-13,2ddf0ce,longtask_total_ms_delay500_run3,67,同上
+2026-12-13,2ddf0ce,switch_mean_ms_delay500_run1,20.9,同上
+2026-12-13,2ddf0ce,switch_mean_ms_delay500_run2,22.6,同上
+2026-12-13,2ddf0ce,switch_mean_ms_delay500_run3,21.3,同上
+2026-12-13,2ddf0ce,switch_longtask_ms_per_switch_avg3,0,同上
+2026-12-13,2be2cab(main),load_ms_delay0_run1,1340,node tests/perf.mjs --root <main 匯出> --api <錄製> --runs 2 --delay 0 --label before-nodelay
+2026-12-13,2be2cab(main),load_ms_delay0_run2,1327,同上
+2026-12-13,2be2cab(main),longtask_total_ms_delay0_run1,529,同上
+2026-12-13,2be2cab(main),longtask_total_ms_delay0_run2,543,同上
+2026-12-13,2be2cab(main),switch_mean_ms_delay0_avg2,41.6,同上
+2026-12-13,2ddf0ce,load_ms_delay0_run1,745,node tests/perf.mjs --root . --api <錄製> --runs 2 --delay 0 --label after-nodelay
+2026-12-13,2ddf0ce,load_ms_delay0_run2,695,同上
+2026-12-13,2ddf0ce,longtask_total_ms_delay0_run1,66,同上
+2026-12-13,2ddf0ce,longtask_total_ms_delay0_run2,69,同上
+2026-12-13,2ddf0ce,switch_mean_ms_delay0_avg2,20.9,同上
+2026-12-13,2ddf0ce,real_api_load_ms_desktop,44965,node tests/real-api.mjs 20261212
+2026-12-13,2ddf0ce,real_api_load_ms_mobile,40756,node tests/real-api.mjs 20261212
+2026-12-13,2ddf0ce,real_api_stations,10983,node tests/real-api.mjs 20261212
+2026-12-13,2ddf0ce,functional_tests_passed,48/48,node tests/run-tests.mjs
