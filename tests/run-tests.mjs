@@ -84,8 +84,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.3.0', /<title>[^<]*v3\.3\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.3.0)', /^# .*v3\.3\.0/m.test(readme));
+        check('index.html 標題為 v3.4.0', /<title>[^<]*v3\.4\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.4.0)', /^# .*v3\.4\.0/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
