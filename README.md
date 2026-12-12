@@ -78,6 +78,17 @@ node tests/record-api.mjs <資料夾>                          # 錄製真實 AP
 node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
 ```
 
+### 年度維護：國定假日（每年 6 月執行一次）
+
+人事行政總處通常在每年 5～6 月公布次年的「政府行政機關辦公日曆表」。公布後：
+
+1. 執行 `node tools/update-holidays.mjs <次年西元年>`，例如 `node tools/update-holidays.mjs 2028`。工具會從 data.gov.tw 資料集 14718 下載該年 CSV、產生假日表、印出與 `holidays.js` 的差異並更新檔案。
+2. 若官網連線不穩：到 https://data.gov.tw/dataset/14718 手動下載「<民國年>年中華民國政府行政機關辦公日曆表」CSV（不要選 Google 行事曆專用版），改用 `node tools/update-holidays.mjs 2028 --csv <下載的檔案>`。
+3. 想先看差異不寫檔：加 `--dry-run`。
+4. 執行 `node tests/run-tests.mjs` 確認全部通過，再 commit `holidays.js`。
+
+節氣由 `solar-terms.js` 以天文演算法計算，不需要每年更新。
+
 ---
 
 ## 📝 版本更新紀錄

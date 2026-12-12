@@ -33,35 +33,10 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 markersLayer.addTo(map);
 
 // --- 人文巡檢引擎：按年份的節日／節氣資料 ---
-// 放假日與補假依行政院人事行政總處「政府行政機關辦公日曆表」(115、116 年)。元宵節為農曆正月十五 (非放假日)。
+// 放假日與補假在 holidays.js (HOLIDAYS_BY_YEAR)，由 tools/update-holidays.mjs 從人事總處官方 CSV 產生。
 // 節氣由 solar-terms.js 以天文演算法計算，不需逐年維護。
 // 查無該年放假資料時只顯示農曆與節氣，不顯示節日。
-const CALENDAR_BY_YEAR = {
-    2026: {
-        holidays: {
-            "1-1": "元旦（開國紀念日）",
-            "2-15": "小年夜（除夕前一日）", "2-16": "農曆除夕", "2-17": "春節初一", "2-18": "春節初二",
-            "2-19": "春節初三", "2-20": "春節初四（補假）", "2-21": "春節初五",
-            "2-27": "和平紀念日補假", "2-28": "和平紀念日", "3-3": "元宵節",
-            "4-3": "兒童節補假", "4-4": "兒童節", "4-5": "清明節（民族掃墓節）", "4-6": "清明節補假",
-            "5-1": "勞動節", "6-19": "端午節", "9-25": "中秋節", "9-28": "教師節",
-            "10-9": "國慶日補假", "10-10": "國慶日", "10-25": "臺灣光復節", "10-26": "臺灣光復節補假",
-            "12-25": "行憲紀念日（聖誕節）"
-        }
-    },
-    2027: {
-        holidays: {
-            "1-1": "元旦（開國紀念日）",
-            "2-4": "小年夜（除夕前一日）", "2-5": "農曆除夕", "2-6": "春節初一", "2-7": "春節初二",
-            "2-8": "春節初三", "2-9": "春節初四（補假）", "2-10": "春節初五（補假）", "2-20": "元宵節",
-            "2-28": "和平紀念日", "3-1": "和平紀念日補假",
-            "4-4": "兒童節", "4-5": "清明節（民族掃墓節）", "4-6": "兒童節補假",
-            "4-30": "勞動節補假", "5-1": "勞動節", "6-9": "端午節", "9-15": "中秋節", "9-28": "教師節",
-            "10-10": "國慶日", "10-11": "國慶日補假", "10-25": "臺灣光復節",
-            "12-24": "行憲紀念日補假", "12-25": "行憲紀念日（聖誕節）", "12-31": "元旦補假"
-        }
-    }
-};
+const HOLIDAYS = typeof HOLIDAYS_BY_YEAR === 'object' ? HOLIDAYS_BY_YEAR : {};
 
 // 時鐘、節日、節氣、倒數一律以台灣時間 (UTC+8，無日光節約) 計算，海外瀏覽也相同
 const TW_OFFSET_MS = 8 * 3600 * 1000;
@@ -81,11 +56,11 @@ function twMidnight(year, month, day) {
 function getSpecialDateInfo(date) {
     const { year, month, day } = twParts(date.getTime());
     const key = `${month}-${day}`;
-    const cal = CALENDAR_BY_YEAR[year];
+    const cal = HOLIDAYS[year];
     const lunar = LUNAR_FMT.format(date);
     // 節氣以天文演算法計算 (solar-terms.js)，任何年份都有；放假日只在有官方資料的年份顯示
     const term = typeof SolarTerms === 'object' ? SolarTerms.mapForYear(year)[key] : undefined;
-    const special = (cal && cal.holidays[key]) || term;
+    const special = (cal && cal[key]) || term;
     return { text: special || `${year} 穩定巡檢中`, lunar, year, hasCalendar: !!cal };
 }
 

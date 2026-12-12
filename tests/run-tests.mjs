@@ -92,6 +92,17 @@ try {
             check(`CDN 鎖版本且 SRI 正確：${src.split('/').slice(-1)[0]}`, re.test(html), hash);
         }
         check('index.html 無未鎖版本的 CDN 網址', !/unpkg\.com\/leaflet\/|npm\/chart\.js"/.test(html));
+
+        // 國定假日工具：以人事總處官方 CSV 產生 2026、2027，必須與 holidays.js 完全一致
+        if (!process.env.AQ_ROOT) {
+            const { execFileSync } = await import('node:child_process');
+            for (const y of [2026, 2027]) {
+                let out = '', code = 0;
+                try { out = execFileSync(process.execPath, ['tools/update-holidays.mjs', String(y), '--csv', `tests/fixtures/dgpa-calendar-${y}.csv`, '--check'], { cwd: ROOT, encoding: 'utf8' }); }
+                catch (e) { code = e.status; out = String(e.stdout) + String(e.stderr); }
+                check(`tools/update-holidays.mjs ${y}：官方 CSV 產出與 holidays.js 一致`, code === 0 && out.includes('完全一致'), out.trim().split('\n').slice(-2).join(' / '));
+            }
+        }
     }
 
     // ---------- 2. 過期資料、篩選、狀態列、XSS ----------
