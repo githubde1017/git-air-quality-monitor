@@ -33,3 +33,11 @@ date,commit,metric,value,command
 2026-12-13,2ddf0ce,real_api_load_ms_mobile,40756,node tests/real-api.mjs 20261212
 2026-12-13,2ddf0ce,real_api_stations,10983,node tests/real-api.mjs 20261212
 2026-12-13,2ddf0ce,functional_tests_passed,48/48,node tests/run-tests.mjs
+2026-12-13,a1f4a64,functional_tests_passed,76/76,node tests/run-tests.mjs
+2026-12-13,a1f4a64,solar_terms_date_match_2026_2027,48/48,node tests/run-tests.mjs
+2026-12-13,a1f4a64,solar_terms_max_error_min,0.58,node tests/run-tests.mjs
+2026-12-13,a1f4a64,holiday_tool_match_2026_2027,2/2,node tools/update-holidays.mjs <year> --check
+2026-12-13,a1f4a64,retry_partial_wait_ms,7022,node tests/run-tests.mjs
+2026-12-13,a1f4a64,real_api_load_ms_desktop,43920,node tests/real-api.mjs 20261213
+2026-12-13,a1f4a64,real_api_load_ms_mobile,42343,node tests/real-api.mjs 20261213
+2026-12-13,a1f4a64,real_api_stations,10983,node tests/real-api.mjs 20261213
