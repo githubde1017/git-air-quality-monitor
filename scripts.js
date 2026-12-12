@@ -75,11 +75,24 @@ const CALENDAR_BY_YEAR = {
     }
 };
 
-const LUNAR_FMT = new Intl.DateTimeFormat('zh-TW-u-ca-chinese', { month: 'long', day: 'numeric' });
+// 時鐘、節日、節氣、倒數一律以台灣時間 (UTC+8，無日光節約) 計算，海外瀏覽也相同
+const TW_OFFSET_MS = 8 * 3600 * 1000;
+const LUNAR_FMT = new Intl.DateTimeFormat('zh-TW-u-ca-chinese', { timeZone: 'Asia/Taipei', month: 'long', day: 'numeric' });
+const CLOCK_FMT = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+
+function twParts(ms) {
+    const d = new Date(ms + TW_OFFSET_MS);
+    return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+// 台灣時間某日 00:00 對應的 UTC 毫秒
+function twMidnight(year, month, day) {
+    return Date.UTC(year, month - 1, day) - TW_OFFSET_MS;
+}
 
 function getSpecialDateInfo(date) {
-    const year = date.getFullYear();
-    const key = `${date.getMonth() + 1}-${date.getDate()}`;
+    const { year, month, day } = twParts(date.getTime());
+    const key = `${month}-${day}`;
     const cal = CALENDAR_BY_YEAR[year];
     const lunar = LUNAR_FMT.format(date);
     const special = cal ? (cal.holidays[key] || cal.terms[key]) : undefined;
@@ -91,17 +104,16 @@ function updateClocks() {
     const info = getSpecialDateInfo(now);
 
     // 更新側欄時鐘
-    document.getElementById('side-time').innerText = now.toLocaleTimeString('zh-TW', { hour12: false });
+    document.getElementById('side-time').innerText = CLOCK_FMT.format(now);
     document.getElementById('lunar-info').innerText = `農曆 ${info.lunar} | ${info.text}`;
 
     // 更新開場文字 (若視窗還在)
     const greetingEl = document.getElementById('dynamic-greeting');
     if(greetingEl) greetingEl.innerText = info.text;
 
-    // 倒數計時：永遠指向下一個元旦 (本地時間)
-    const nextYear = now.getFullYear() + 1;
-    const target = new Date(nextYear, 0, 1, 0, 0, 0);
-    const diff = target - now;
+    // 倒數計時：永遠指向下一個元旦 (台灣時間 00:00)
+    const nextYear = info.year + 1;
+    const diff = twMidnight(nextYear, 1, 1) - now.getTime();
     const dd = Math.floor(diff / 86400000);
     const hh = Math.floor((diff/3600000)%24);
     const mm = Math.floor((diff/60000)%60);

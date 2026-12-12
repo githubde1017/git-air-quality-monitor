@@ -66,8 +66,9 @@ await ensureCdnCache();
 const server = await startServer(ROOT);
 const browser = await launchBrowser();
 
-async function openPage(pages, { delay = 0, onRequest, closeModal = true } = {}) {
+async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone } = {}) {
     const page = await browser.newPage();
+    if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
     await page.setViewport(1366, 768);
     await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest })));
     await page.addInitScript(CLOCK_INIT);
@@ -281,6 +282,25 @@ try {
         check('2028（無資料年份）：只顯示農曆與「2028 穩定巡檢中」', /^農曆 \S+ \| 2028 穩定巡檢中$/.test(r.lunar) && r.cd.includes('距離 2029'), r.lunar);
         noErrors(page, '時鐘');
         await page.close();
+
+        // 海外時區：同一瞬間，結果必須與台灣時區完全相同
+        const instants = ['2026-12-31T23:59:30+08:00', '2027-01-01T00:00:10+08:00', '2026-04-05T00:30:00+08:00', '2027-02-05T23:30:00+08:00'];
+        const snap = async tz => {
+            const p = await openPage(MIXED, { closeModal: false, timezone: tz });
+            const out = [];
+            for (const iso of instants) out.push(await p.evaluate(`(() => { __setNow(Date.parse(${JSON.stringify(iso)})); updateClocks();
+                return [document.getElementById('side-time').textContent, document.getElementById('lunar-info').textContent,
+                        document.getElementById('countdown-timer').textContent.replace(/\\d+秒/, ''), document.getElementById('dynamic-greeting').textContent].join(' / '); })()`));
+            const tzNow = await p.evaluate(`Intl.DateTimeFormat().resolvedOptions().timeZone`);
+            await p.close();
+            return { tzNow, out };
+        };
+        const base = await snap('Asia/Taipei');
+        for (const tz of ['America/Los_Angeles', 'Asia/Tokyo']) {
+            const r = await snap(tz);
+            check(`時區 ${tz}：時鐘、節日、倒數與台灣時區結果相同`, r.tzNow === tz && JSON.stringify(r.out) === JSON.stringify(base.out), JSON.stringify(r.out.map((v, i) => v === base.out[i] ? 'same' : v)));
+        }
+        check('台灣時區基準：4/5 00:30 為清明節、12/31 23:59 倒數 2027', base.out[2].includes('清明節') && base.out[0].startsWith('23:59:3') && base.out[0].includes('距離 2027'), base.out.join(' || '));
     }
 
     // ---------- 8. 版面：窄螢幕與使用者縮放 ----------
