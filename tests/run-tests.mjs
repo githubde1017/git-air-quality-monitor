@@ -280,6 +280,29 @@ try {
         await page.close();
     }
 
+    // ---------- 8. 版面：窄螢幕與使用者縮放 ----------
+    {
+        const page = await openPage(MIXED);
+        await page.waitFor(DONE);
+        // 683px ≈ 1366px 桌機在瀏覽器 200% 縮放時的 CSS 寬度
+        for (const [w, h, mobile] of [[320, 640, true], [375, 812, true], [683, 384, false]]) {
+            await page.setViewport(w, h, mobile);
+            await new Promise(r => setTimeout(r, 400));
+            const v = await page.evaluate(`(() => {
+                const vw = window.innerWidth;
+                const bad = [...document.querySelectorAll('#dashboard button, #dashboard select, #play-status, .switch, #station-status-summary')]
+                    .map(el => [el.id || el.className || el.tagName, el.getBoundingClientRect()])
+                    .filter(([, r]) => r.left < -0.5 || r.right > vw + 0.5 || r.width === 0)
+                    .map(([n, r]) => n + ':' + Math.round(r.left) + '-' + Math.round(r.right));
+                const d = document.getElementById('dashboard');
+                return { vw, docScroll: document.documentElement.scrollWidth, dashOverflow: d.scrollWidth - d.clientWidth, bad };
+            })()`);
+            check(`${w}px 寬：頁面無橫向捲動，按鈕與下拉完整可見`, v.docScroll <= v.vw && v.dashOverflow <= 0 && v.bad.length === 0, JSON.stringify(v));
+        }
+        noErrors(page, '版面');
+        await page.close();
+    }
+
     // ---------- 7. 煙火停止與粒子移除 ----------
     {
         const page = await openPage(MIXED, { closeModal: false });
