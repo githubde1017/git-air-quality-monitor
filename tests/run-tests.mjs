@@ -336,6 +336,23 @@ try {
         check(`2026／2027 節日與節氣抽查 ${cases.length} 天`, bad.length === 0, bad.join('; '));
         r = await at('2028-02-01T09:00:00+08:00');
         check('2028（無資料年份）：只顯示農曆與「2028 穩定巡檢中」', /^農曆 \S+ \| 2028 穩定巡檢中$/.test(r.lunar) && r.cd.includes('距離 2029'), r.lunar);
+        r = await at('2028-02-04T18:00:00+08:00');
+        check('2028（無放假資料）仍以演算法顯示節氣：2/4 立春', r.lunar.endsWith('| 立春'), r.lunar);
+
+        // 節氣演算法 vs 中央氣象署官方表：逐筆比對日期與時刻
+        const cwa = JSON.parse(await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cwa-solar-terms.json'), 'utf8'));
+        const cmp = await page.evaluate(`(() => { const ref = ${JSON.stringify(cwa.terms)}; const rows = [];
+            for (const [y, list] of Object.entries(ref)) { const calc = SolarTerms.forYear(+y);
+                for (const e of list.split(',')) { const [name, md, hm] = e.split(' '); const [mo, d] = md.split('/').map(Number); const [h, mi] = hm.split(':').map(Number);
+                    const c = calc.find(t => t.name === name);
+                    rows.push({ y, name, dateOk: c.month === mo && c.day === d, errMin: (c.ms - Date.UTC(+y, mo - 1, d, h - 8, mi)) / 60000 }); } }
+            return rows; })()`);
+        const main = cmp.filter(x => x.y !== '2028');
+        const dateOk = main.filter(x => x.dateOk).length;
+        const maxErr = Math.max(...cmp.map(x => Math.abs(x.errMin)));
+        check(`節氣演算法 vs 氣象署 2026、2027：日期 ${dateOk}/48 全對`, dateOk === 48 && main.length === 48, cmp.filter(x => !x.dateOk).map(x => x.y + x.name).join(','));
+        check(`節氣演算法 vs 氣象署 (含 2028 年初 4 筆)：時刻誤差 ≤ 1 分鐘 (最大 ${maxErr.toFixed(2)} 分)`, maxErr <= 1 && cmp.every(x => x.dateOk), `max=${maxErr.toFixed(3)} min`);
+
         noErrors(page, '時鐘');
         await page.close();
 
