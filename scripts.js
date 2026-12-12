@@ -20,29 +20,58 @@ const map = L.map('map', { zoomControl: false, tap: true }).setView([23.6, 121.0
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
 markersLayer.addTo(map);
 
-// --- 擴充版：2026 人文巡檢引擎 ---
-function getSpecialDateInfo(date) {
-    const month = date.getMonth() + 1, day = date.getDate(), key = `${month}-${day}`;
-    
-    // 2026 國定假日表
-    const holidays = { 
-        "1-1": "元旦假期", "2-16": "農曆除夕", "2-17": "春節初一", "2-18": "春節初二",
-        "2-19": "春節初三", "2-20": "春節初四", "2-21": "春節初五", "2-28": "和平紀念日",
-        "3-3": "元宵節", "4-3": "兒童節節慶", "4-4": "民族掃墓節(清明)", "5-1": "勞動節",
-        "6-19": "端午節", "9-25": "中秋節", "10-10": "國慶日" , "12-25": "行憲紀念日(聖誕節)" 
-    };
+// --- 人文巡檢引擎：按年份的節日／節氣資料 ---
+// 放假日與補假依行政院人事行政總處「政府行政機關辦公日曆表」(115、116 年)；
+// 節氣日期依中央氣象署「日曆資料表」(臺灣時間)。元宵節為農曆正月十五 (非放假日)。
+// 新年度請比照格式新增；查無該年資料時只顯示農曆，不顯示節日。
+const CALENDAR_BY_YEAR = {
+    2026: {
+        holidays: {
+            "1-1": "元旦（開國紀念日）",
+            "2-15": "小年夜（除夕前一日）", "2-16": "農曆除夕", "2-17": "春節初一", "2-18": "春節初二",
+            "2-19": "春節初三", "2-20": "春節初四（補假）", "2-21": "春節初五",
+            "2-27": "和平紀念日補假", "2-28": "和平紀念日", "3-3": "元宵節",
+            "4-3": "兒童節補假", "4-4": "兒童節", "4-5": "清明節（民族掃墓節）", "4-6": "清明節補假",
+            "5-1": "勞動節", "6-19": "端午節", "9-25": "中秋節", "9-28": "教師節",
+            "10-9": "國慶日補假", "10-10": "國慶日", "10-25": "臺灣光復節", "10-26": "臺灣光復節補假",
+            "12-25": "行憲紀念日（聖誕節）"
+        },
+        terms: {
+            "1-5": "小寒", "1-20": "大寒", "2-4": "立春", "2-18": "雨水", "3-5": "驚蟄", "3-20": "春分",
+            "4-5": "清明", "4-20": "穀雨", "5-5": "立夏", "5-21": "小滿", "6-5": "芒種", "6-21": "夏至",
+            "7-7": "小暑", "7-23": "大暑", "8-7": "立秋", "8-23": "處暑", "9-7": "白露", "9-23": "秋分",
+            "10-8": "寒露", "10-23": "霜降", "11-7": "立冬", "11-22": "小雪", "12-7": "大雪", "12-22": "冬至"
+        }
+    },
+    2027: {
+        holidays: {
+            "1-1": "元旦（開國紀念日）",
+            "2-4": "小年夜（除夕前一日）", "2-5": "農曆除夕", "2-6": "春節初一", "2-7": "春節初二",
+            "2-8": "春節初三", "2-9": "春節初四（補假）", "2-10": "春節初五（補假）", "2-20": "元宵節",
+            "2-28": "和平紀念日", "3-1": "和平紀念日補假",
+            "4-4": "兒童節", "4-5": "清明節（民族掃墓節）", "4-6": "兒童節補假",
+            "4-30": "勞動節補假", "5-1": "勞動節", "6-9": "端午節", "9-15": "中秋節", "9-28": "教師節",
+            "10-10": "國慶日", "10-11": "國慶日補假", "10-25": "臺灣光復節",
+            "12-24": "行憲紀念日補假", "12-25": "行憲紀念日（聖誕節）", "12-31": "元旦補假"
+        },
+        terms: {
+            "1-5": "小寒", "1-20": "大寒", "2-4": "立春", "2-19": "雨水", "3-6": "驚蟄", "3-21": "春分",
+            "4-5": "清明", "4-20": "穀雨", "5-6": "立夏", "5-21": "小滿", "6-6": "芒種", "6-21": "夏至",
+            "7-7": "小暑", "7-23": "大暑", "8-8": "立秋", "8-23": "處暑", "9-8": "白露", "9-23": "秋分",
+            "10-8": "寒露", "10-23": "霜降", "11-7": "立冬", "11-22": "小雪", "12-7": "大雪", "12-22": "冬至"
+        }
+    }
+};
 
-    // 2026 二十四節氣表
-    const terms = { 
-        "1-5": "小寒", "1-20": "大寒", "2-4": "立春", "2-18": "雨水", "3-5": "驚蟄", "3-20": "春分",
-        "4-5": "清明", "4-20": "穀雨", "5-5": "立夏", "5-21": "小滿", "6-5": "芒種", "6-21": "夏至",
-        "7-7": "小暑", "7-22": "大暑", "8-7": "立秋", "8-23": "處暑", "9-7": "白露", "9-22": "秋分",
-        "10-8": "寒露", "10-23": "霜降", "11-7": "立冬", "11-22": "小雪", "12-7": "大雪", "12-21": "冬至"
-    };
-    
-    const lunar = new Intl.DateTimeFormat('zh-TW-u-ca-chinese', { month: 'long', day: 'numeric' }).format(date);
-    const text = holidays[key] || terms[key] || "2026 穩定巡檢中";
-    return { text, lunar };
+const LUNAR_FMT = new Intl.DateTimeFormat('zh-TW-u-ca-chinese', { month: 'long', day: 'numeric' });
+
+function getSpecialDateInfo(date) {
+    const year = date.getFullYear();
+    const key = `${date.getMonth() + 1}-${date.getDate()}`;
+    const cal = CALENDAR_BY_YEAR[year];
+    const lunar = LUNAR_FMT.format(date);
+    const special = cal ? (cal.holidays[key] || cal.terms[key]) : undefined;
+    return { text: special || `${year} 穩定巡檢中`, lunar, year, hasCalendar: !!cal };
 }
 
 function updateClocks() {
@@ -57,16 +86,15 @@ function updateClocks() {
     const greetingEl = document.getElementById('dynamic-greeting');
     if(greetingEl) greetingEl.innerText = info.text;
 
-    // 2027 倒數計時
-    const target = new Date("2027-01-01T00:00:00");
+    // 倒數計時：永遠指向下一個元旦 (本地時間)
+    const nextYear = now.getFullYear() + 1;
+    const target = new Date(nextYear, 0, 1, 0, 0, 0);
     const diff = target - now;
-    if (diff > 0) {
-        const dd = Math.floor(diff / 86400000);
-        const hh = Math.floor((diff/3600000)%24);
-        const mm = Math.floor((diff/60000)%60);
-        const ss = Math.floor((diff/1000)%60);
-        document.getElementById('countdown-timer').innerHTML = `距離 2027：<b>${dd}天 ${hh}時 ${mm}分 ${ss}秒</b>`;
-    }
+    const dd = Math.floor(diff / 86400000);
+    const hh = Math.floor((diff/3600000)%24);
+    const mm = Math.floor((diff/60000)%60);
+    const ss = Math.floor((diff/1000)%60);
+    document.getElementById('countdown-timer').innerHTML = `距離 ${nextYear}：<b>${dd}天 ${hh}時 ${mm}分 ${ss}秒</b>`;
 }
 
 // --- 3. 核心：全台數據分頁串接 (非阻塞模式) ---
