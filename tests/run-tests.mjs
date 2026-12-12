@@ -413,8 +413,10 @@ try {
     {
         const page = await openPage(MIXED);
         await page.waitFor(DONE);
-        // 683px ≈ 1366px 桌機在瀏覽器 200% 縮放時的 CSS 寬度
-        for (const [w, h, mobile] of [[320, 640, true], [375, 812, true], [683, 384, false]]) {
+        const vp = await page.evaluate(`document.querySelector('meta[name=viewport]').content`);
+        check('viewport 允許使用者縮放（無 maximum-scale／user-scalable=no）', !/user-scalable\s*=\s*(no|0)|maximum-scale/i.test(vp), vp);
+        // 683px ≈ 1366px 桌機在瀏覽器 200% 縮放時的 CSS 寬度；188px ≈ 375px 手機雙指放大 2 倍時的版面寬度
+        for (const [w, h, mobile] of [[320, 640, true], [375, 812, true], [683, 384, false], [188, 406, true]]) {
             await page.setViewport(w, h, mobile);
             await new Promise(r => setTimeout(r, 400));
             const v = await page.evaluate(`(() => {
