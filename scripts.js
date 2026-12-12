@@ -8,6 +8,13 @@ let playTimer = null;
 const qualityLevels = ['良好', '普通', '不良', '危害', '異常'];
 let currentPlayIdx = -1;
 
+// 觀測時間超過此門檻視為過期，歸入「異常」(毫秒，預設 2 小時)
+const STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000;
+const TW_TIME_FMT = new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false
+});
+
 // --- 1. 地圖初始化 (立即執行) ---
 const map = L.map('map', { zoomControl: false, tap: true }).setView([23.6, 121.0], 7);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
@@ -68,7 +75,8 @@ async function fetchData() {
     allData = []; // 清空舊資料
     
     // 環保署開放資料 API (含 nextLink 機制)
-    let nextURL = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams?$top=2000&$expand=Thing($select=name,properties),Thing/Locations($select=location/coordinates),Observations($orderby=phenomenonTime%20desc;$top=1;$select=result)&$filter=name%20eq%20%27PM2.5%27';
+    // 伺服器每頁上限 1000 筆；加選 phenomenonTime 以判斷資料是否過期
+    let nextURL = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams?$top=1000&$expand=Thing($select=name,properties),Thing/Locations($select=location/coordinates),Observations($orderby=phenomenonTime%20desc;$top=1;$select=result,phenomenonTime)&$filter=name%20eq%20%27PM2.5%27';
     
     try {
         let page = 1;
@@ -91,6 +99,7 @@ async function fetchData() {
             page++;
         }
         addLog(`✅ 全台同步完成 (共 ${allData.length} 測站)`);
+        updateFreshness();
         updateChart(); // 數據全抓完後更新圖表
     } catch (e) {
         addLog(`❌ 同步中斷: ${e.message}`);
@@ -111,7 +120,7 @@ function refreshUI(flyTo = true) {
     for (const item of allData) {
         const city = item.Thing.properties.city || item.Thing.properties.county;
         const val = item.Observations[0]?.result ?? -1;
-        const level = getLevel(val);
+        const level = classifyItem(item);
 
         // 篩選邏輯
         if ((selectedCity === '所有' || city === selectedCity) && 
@@ -127,7 +136,7 @@ function refreshUI(flyTo = true) {
                 color: '#fff',
                 weight: 1,
                 fillOpacity: 0.8
-            }).bindPopup(`<strong>${item.Thing.name}</strong><br>數值: ${val}<br>等級: ${level}`);
+            }).bindPopup(`<strong>${item.Thing.name}</strong><br>數值: ${val}<br>等級: ${level}<br>觀測: ${formatTW(getObsTime(item))}`);
             
             markersLayer.addLayer(marker);
             points.push([lat, lng]);
@@ -165,7 +174,7 @@ function updateChart() {
     allData.forEach(i => {
         const city = i.Thing.properties.city || i.Thing.properties.county;
         if (selectedCity === '所有' || city === selectedCity) {
-            const lv = getLevel(i.Observations[0]?.result ?? -1);
+            const lv = classifyItem(i);
             if (counts[lv] !== undefined) counts[lv]++;
         }
     });
@@ -237,7 +246,51 @@ function getLevel(v) {
     return '危害';
 }
 
-function getColor(l) { 
+// 取觀測時間 (毫秒)；phenomenonTime 可能是區間 "start/end"，取結束時間
+function getObsTime(item) {
+    const t = item.Observations?.[0]?.phenomenonTime;
+    if (!t) return null;
+    const ms = Date.parse(String(t).split('/').pop());
+    return Number.isFinite(ms) ? ms : null;
+}
+
+function isStale(obsTime, now = Date.now()) {
+    return obsTime === null || now - obsTime > STALE_THRESHOLD_MS;
+}
+
+// 等級判定：數值門檻沿用 getLevel；無觀測、負值或過期一律歸「異常」
+function classifyItem(item, now = Date.now()) {
+    const raw = item.Observations?.[0]?.result;
+    const val = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+    if (!Number.isFinite(val)) return '異常';
+    if (isStale(getObsTime(item), now)) return '異常';
+    return getLevel(val);
+}
+
+function formatTW(ms) {
+    return ms === null ? '無' : TW_TIME_FMT.format(new Date(ms));
+}
+
+// 狀態列顯示資料最新時間；整批都過期時顯示警示 (不擋操作)
+function updateFreshness() {
+    let latest = null;
+    for (const item of allData) {
+        const t = getObsTime(item);
+        if (t !== null && (latest === null || t > latest)) latest = t;
+    }
+    const infoEl = document.getElementById('data-freshness');
+    if (infoEl) infoEl.textContent = `資料最新時間：${formatTW(latest)}（台灣時間）`;
+    const banner = document.getElementById('stale-banner');
+    if (banner) {
+        const allStale = allData.length > 0 && isStale(latest);
+        banner.textContent = allStale
+            ? `⚠️ 資料源已逾 ${STALE_THRESHOLD_MS / 3600000} 小時未更新（最新 ${formatTW(latest)}），以下數值非即時`
+            : '';
+        banner.style.display = allStale ? 'block' : 'none';
+    }
+}
+
+function getColor(l) {
     return {'良好':'#28a745','普通':'#ffc107','不良':'#fd7e14','危害':'#dc3545','異常':'#6c757d'}[l]; 
 }
 

@@ -20,6 +20,7 @@
     
     <div id="map-container">
         <div id="countdown-timer" class="map-floating-timer"></div>
+        <div id="stale-banner" class="map-stale-banner" role="alert" style="display:none;"></div>
         <div id="map"></div>
         <div id="legend-window" class="map-floating-legend">
             <div class="legend-header" id="legend-trigger"><span>指標圖例</span> <span>▼</span></div>
@@ -28,7 +29,7 @@
                 <div class="legend-item"><span class="dot yellow"></span> 普通 (36-75)</div>
                 <div class="legend-item"><span class="dot orange"></span> 不良 (76-150)</div>
                 <div class="legend-item"><span class="dot red"></span> 危害 (151+)</div>
-                <div class="legend-item"><span class="dot gray"></span> 異常/離線</div>
+                <div class="legend-item"><span class="dot gray"></span> 異常／離線／過期</div>
             </div>
         </div>
     </div>
@@ -71,7 +72,10 @@
                 <button id="refresh-now-btn" class="btn-refresh">⚡ 更新</button>
             </div>
             
-            <div id="station-status-summary" class="status-console">系統初始化完成，準備連線...</div>
+            <div class="status-console">
+                <div id="station-status-summary">系統初始化完成，準備連線...</div>
+                <div id="data-freshness" class="data-freshness">資料最新時間：同步中…</div>
+            </div>
         </div>
         <div id="station-info-list" class="station-list"></div>
     </div>
