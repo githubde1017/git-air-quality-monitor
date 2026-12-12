@@ -1,0 +1,234 @@
+// 功能測試：本機 HTTP 伺服器 + Edge 無頭模式 + 假 API 回應 + 時鐘模擬。
+// 用法：node tests/run-tests.mjs
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchBrowser } from './lib/cdp.mjs';
+import { startServer } from './lib/server.mjs';
+import { ensureCdnCache, cdnSriMap, makeRouter, pagedApi } from './lib/routes.mjs';
+
+// AQ_ROOT 可指向其他版本的網站資料夾 (例如舊版) 做對照
+const ROOT = process.env.AQ_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const NOW = Date.parse('2026-12-12T08:00:00Z');          // 模擬的「現在」(台灣 16:00)
+const FRESH = NOW - 60 * 1000;                           // 1 分鐘前
+const STALE = NOW - 3 * 3600 * 1000;                     // 3 小時前 (超過 2 小時門檻)
+const XSS_NAME = '<img src=x onerror="window.__xss=1">測站';
+const XSS_CITY = '<img src=y onerror="window.__xss=2">市';
+const API = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams';
+
+function item(id, name, city, val, time, coord) {
+    return {
+        '@iot.id': id,
+        Thing: { name, properties: { city }, Locations: [{ location: { coordinates: coord || [121 + id * 0.01, 24 + id * 0.01] } }] },
+        Observations: val === undefined ? [] : [{ result: val, phenomenonTime: typeof time === 'string' ? time : new Date(time).toISOString() }]
+    };
+}
+
+// 情境 A：各種狀況混合，分兩頁
+const MIXED = [
+    { skip: 0, json: { value: [
+        item(1, 'A 良好', '台北市', 10, FRESH),
+        item(2, 'B 普通', '台北市', 50, FRESH),
+        item(3, 'C 過期', '新北市', 20, STALE),
+        item(4, 'D 無觀測', '新北市', undefined)
+    ], '@iot.nextLink': `${API}?$top=1000&$skip=1000` } },
+    { skip: 1000, json: { value: [
+        item(5, 'E 負值', '桃園市', -1, FRESH),
+        item(6, XSS_NAME, XSS_CITY, 160, FRESH),
+        item(7, 'G 不良', '台中市', 100, FRESH),
+        item(8, 'H 區間時間', '台中市', 30, '2026-12-12T06:00:00Z/2026-12-12T07:30:00Z')
+    ] } }
+];
+const EXPECTED_LEVELS = { 1: '良好', 2: '普通', 3: '異常', 4: '異常', 5: '異常', 6: '危害', 7: '不良', 8: '良好' };
+
+// 情境 B：整批過期
+const ALL_STALE = [{ skip: 0, json: { value: [
+    item(1, '甲', '台北市', 10, STALE), item(2, '乙', '高雄市', 80, STALE - 3600 * 1000)
+] } }];
+
+const CLOCK_INIT = `(() => {
+  const RealDate = Date; let offset = ${NOW} - RealDate.now();
+  class FakeDate extends RealDate {
+    constructor(...a) { if (a.length === 0) super(RealDate.now() + offset); else super(...a); }
+    static now() { return RealDate.now() + offset; }
+  }
+  globalThis.Date = FakeDate;
+  globalThis.__setNow = ms => { offset = ms - RealDate.now(); };
+})();`;
+
+const results = [];
+function check(name, cond, detail = '') {
+    results.push({ name, pass: !!cond, detail });
+    console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+}
+
+await ensureCdnCache();
+const server = await startServer(ROOT);
+const browser = await launchBrowser();
+
+async function openPage(pages, { delay = 0, onRequest, closeModal = true } = {}) {
+    const page = await browser.newPage();
+    await page.setViewport(1366, 768);
+    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest })));
+    await page.addInitScript(CLOCK_INIT);
+    await page.goto(server.url);
+    if (closeModal) await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
+    return page;
+}
+const DONE = `typeof syncPromise !== 'undefined' && syncPromise === null && /全台同步完成/.test(document.getElementById('station-status-summary').textContent)`;
+const noErrors = (page, label) => check(`${label}：無 console error / 例外`, page.errors.length === 0, page.errors.slice(0, 3).join(' | '));
+
+try {
+    // ---------- 1. 版本與 SRI ----------
+    {
+        const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
+        const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
+        check('index.html 標題為 v3.3.0', /<title>[^<]*v3\.3\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.3.0)', /^# .*v3\.3\.0/m.test(readme));
+        const sris = await cdnSriMap();
+        for (const [src, hash] of Object.entries(sris)) {
+            const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
+            check(`CDN 鎖版本且 SRI 正確：${src.split('/').slice(-1)[0]}`, re.test(html), hash);
+        }
+        check('index.html 無未鎖版本的 CDN 網址', !/unpkg\.com\/leaflet\/|npm\/chart\.js"/.test(html));
+    }
+
+    // ---------- 2. 過期資料、篩選、狀態列、XSS ----------
+    {
+        const page = await openPage(MIXED);
+        await page.waitFor(DONE);
+        check('SRI 驗證後 Leaflet 與 Chart.js 正常載入', await page.evaluate(`typeof L === 'object' && typeof Chart === 'function'`));
+        const levels = await page.evaluate(`Object.fromEntries([...stations.values()].map(r => [r.id, r.level]))`);
+        check('過期 (>2h)、無觀測、負值歸「異常」；區間時間取結束時間', JSON.stringify(levels) === JSON.stringify(EXPECTED_LEVELS), JSON.stringify(levels));
+        const fresh = await page.evaluate(`document.getElementById('data-freshness').textContent`);
+        check('狀態列顯示資料最新時間 (台灣時間)', fresh.includes('2026/12/12 15:59') && fresh.includes('台灣時間'), fresh);
+        check('資料新鮮時不顯示過期警示', await page.evaluate(`getComputedStyle(document.getElementById('stale-banner')).display === 'none'`));
+        check('圖例改為「異常／離線／過期」', await page.evaluate(`document.getElementById('legend-body').textContent.includes('異常／離線／過期')`));
+
+        await page.evaluate(`(() => { const s = document.getElementById('quality-select'); s.value = '異常'; s.dispatchEvent(new Event('change')); })()`);
+        const f = await page.evaluate(`({ cards: document.querySelectorAll('#station-info-list .station-card').length, markers: markersLayer.getLayers().length })`);
+        check('篩選「異常」：清單 3 筆、地圖 3 點', f.cards === 3 && f.markers === 3, JSON.stringify(f));
+        const markerIds = await page.evaluate(`(() => { const ids = [...stations.values()].map(r => r.marker && L.stamp(r.marker)); const s = document.getElementById('quality-select'); s.value = '所有'; s.dispatchEvent(new Event('change')); const again = [...stations.values()].map(r => r.marker && L.stamp(r.marker)); return { same: ids.every((v, i) => !v || v === again[i]), total: markersLayer.getLayers().length }; })()`);
+        check('切換篩選時重用既有 marker (不重建)', markerIds.same && markerIds.total === 8, JSON.stringify(markerIds));
+        check('地圖使用 Canvas renderer', await page.evaluate(`!!document.querySelector('#map .leaflet-overlay-pane canvas') && !document.querySelector('#map .leaflet-overlay-pane svg')`));
+
+        // XSS：名稱與縣市含 <img onerror>
+        await page.evaluate(`(() => { const r = stations.get(6); r.marker.openPopup(); })()`);
+        await new Promise(r => setTimeout(r, 800));
+        const x = await page.evaluate(`({
+            xss: window.__xss,
+            imgs: document.querySelectorAll('#station-info-list img, .leaflet-popup-content img, #city-select img').length,
+            card: [...document.querySelectorAll('.station-card')].some(c => c.textContent.includes('<img src=x')),
+            popup: document.querySelector('.leaflet-popup-content')?.textContent || '',
+            option: [...document.getElementById('city-select').options].some(o => o.textContent === ${JSON.stringify(XSS_CITY)})
+        })`);
+        check('測站名稱／縣市含 <img onerror> 不被執行，並以純文字顯示', x.xss === undefined && x.imgs === 0 && x.card && x.popup.includes('<img src=x') && x.option, JSON.stringify(x));
+        const swapped = await page.evaluate(`(() => { const r = readItem({ Thing: { name: 's', properties: {}, Locations: [{ location: { coordinates: [25.08, 121.69] } }] } }, Date.now()); return [r.lat, r.lng]; })()`);
+        check('經緯度顛倒 (緯度 > 90) 的座標會對調', JSON.stringify(swapped) === '[25.08,121.69]', JSON.stringify(swapped));
+        noErrors(page, '情境 A');
+        await page.close();
+    }
+
+    // ---------- 3. 整批過期警示 ----------
+    {
+        const page = await openPage(ALL_STALE);
+        await page.waitFor(DONE);
+        const b = await page.evaluate(`(() => { const el = document.getElementById('stale-banner'); const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return { display: getComputedStyle(el).display, pe: getComputedStyle(el).pointerEvents, text: el.textContent, hitIsMap: !!hit && !!hit.closest('#map') }; })()`);
+        check('整批過期：顯示警示、不攔截地圖操作', b.display === 'block' && b.pe === 'none' && b.text.includes('未更新') && b.hitIsMap, JSON.stringify(b));
+        const lv = await page.evaluate(`[...stations.values()].every(r => r.level === '異常')`);
+        check('整批過期：全部歸「異常」', lv);
+        noErrors(page, '情境 B');
+        await page.close();
+    }
+
+    // ---------- 4. 重複按更新只有一條抓取 ----------
+    {
+        let count = 0;
+        const page = await openPage(MIXED, { delay: 400, onRequest: () => count++ });
+        await page.evaluate(`document.getElementById('refresh-now-btn').click(); document.getElementById('refresh-now-btn').click(); true`);
+        await page.waitFor(DONE, { timeout: 20000 });
+        check('初次同步中連按兩次更新：只抓一輪 (2 頁 = 2 次請求)', count === 2, `requests=${count}`);
+        count = 0;
+        await page.evaluate(`['a','b','c'].forEach(() => document.getElementById('refresh-now-btn').click()); true`);
+        await new Promise(r => setTimeout(r, 500));
+        await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
+        await page.waitFor(DONE, { timeout: 20000 });
+        const n = await page.evaluate(`stations.size`);
+        check('手動更新連按 4 次：只抓一輪，測站數不重複', count === 2 && n === 8, `requests=${count}, stations=${n}`);
+        noErrors(page, '重複更新');
+        await page.close();
+    }
+
+    // ---------- 5. 圖表 0 筆 ----------
+    {
+        const page = await openPage(MIXED, { delay: 1500 });
+        await page.evaluate(`document.getElementById('show-chart-btn').click(); true`);
+        const t0 = await page.evaluate(`Chart.getChart('station-chart')?.options.scales.y.type`);
+        check('尚無資料時開圖表：不報錯，改用線性軸', t0 === 'linear' && page.errors.length === 0, `type=${t0}`);
+        await page.waitFor(DONE, { timeout: 20000 });
+        await page.evaluate(`document.getElementById('show-chart-btn').click(); true`);
+        const t1 = await page.evaluate(`Chart.getChart('station-chart').options.scales.y.type`);
+        check('各等級皆 >0 時維持對數軸', t1 === 'logarithmic', `type=${t1}`);
+        await page.evaluate(`(() => { const s = document.getElementById('city-select'); s.value = '台北市'; s.dispatchEvent(new Event('change')); })()`);
+        const t2 = await page.evaluate(`({ type: Chart.getChart('station-chart').options.scales.y.type, data: Chart.getChart('station-chart').data.datasets[0].data })`);
+        check('縣市篩選後有等級 0 筆：改線性軸且不報錯', t2.type === 'linear' && JSON.stringify(t2.data) === '[1,1,0,0,0]', JSON.stringify(t2));
+        noErrors(page, '圖表');
+        await page.close();
+    }
+
+    // ---------- 6. 跨年、節日、節氣 (時鐘模擬) ----------
+    {
+        const page = await openPage(MIXED, { closeModal: false });
+        const at = async iso => page.evaluate(`(() => { __setNow(Date.parse(${JSON.stringify(iso)})); updateClocks();
+            return { lunar: document.getElementById('lunar-info').textContent, cd: document.getElementById('countdown-timer').textContent,
+                     greet: document.getElementById('dynamic-greeting').textContent }; })()`);
+        let r = await at('2026-12-31T23:59:00+08:00');
+        check('2026-12-31 23:59：倒數指向 2027 且剩 1 分鐘', r.cd.includes('距離 2027') && r.cd.includes('0天 0時 1分 0秒'), r.cd);
+        check('2026-12-31 23:59：無節日顯示「2026 穩定巡檢中」', r.lunar.includes('2026 穩定巡檢中'), r.lunar);
+        r = await at('2027-01-01T00:00:00+08:00');
+        check('2027-01-01 00:00：倒數改指向 2028', r.cd.includes('距離 2028') && r.cd.includes('365天'), r.cd);
+        check('2027-01-01 00:00：側欄與開場文字顯示元旦', r.lunar.includes('元旦（開國紀念日）') && r.greet === '元旦（開國紀念日）', `${r.lunar} / ${r.greet}`);
+        const cases = [
+            ['2026-04-04T09:00:00+08:00', '兒童節'], ['2026-04-05T09:00:00+08:00', '清明節（民族掃墓節）'],
+            ['2026-07-23T09:00:00+08:00', '大暑'], ['2026-09-23T09:00:00+08:00', '秋分'], ['2026-12-22T09:00:00+08:00', '冬至'],
+            ['2026-09-28T09:00:00+08:00', '教師節'], ['2026-10-25T09:00:00+08:00', '臺灣光復節'],
+            ['2027-02-05T09:00:00+08:00', '農曆除夕'], ['2027-02-19T09:00:00+08:00', '雨水'], ['2027-06-09T09:00:00+08:00', '端午節'],
+            ['2027-09-15T09:00:00+08:00', '中秋節'], ['2027-12-31T09:00:00+08:00', '元旦補假']
+        ];
+        const bad = [];
+        for (const [iso, want] of cases) { const v = await at(iso); if (!v.lunar.endsWith(`| ${want}`)) bad.push(`${iso}→${v.lunar}`); }
+        check(`2026／2027 節日與節氣抽查 ${cases.length} 天`, bad.length === 0, bad.join('; '));
+        r = await at('2028-02-01T09:00:00+08:00');
+        check('2028（無資料年份）：只顯示農曆與「2028 穩定巡檢中」', /^農曆 \S+ \| 2028 穩定巡檢中$/.test(r.lunar) && r.cd.includes('距離 2029'), r.lunar);
+        noErrors(page, '時鐘');
+        await page.close();
+    }
+
+    // ---------- 7. 煙火停止與粒子移除 ----------
+    {
+        const page = await openPage(MIXED, { closeModal: false });
+        await new Promise(r => setTimeout(r, 1500));
+        const before = await page.evaluate(`({ timer: fireworks.timer !== null, raf: fireworks.rafId !== null, n: fireworks.particles.length })`);
+        await page.evaluate(`document.querySelector('.close-btn').click(); true`);
+        await new Promise(r => setTimeout(r, 1500));
+        const after = await page.evaluate(`({ timer: fireworks.timer, raf: fireworks.rafId, n: fireworks.particles.length, modal: document.getElementById('modal').style.display })`);
+        check('開場視窗開著時煙火在跑', before.timer && before.raf && before.n > 0, JSON.stringify(before));
+        check('關閉開場視窗後 setInterval 與動畫皆停止', after.timer === null && after.raf === null && after.n === 0 && after.modal === 'none', JSON.stringify(after));
+        const step = await page.evaluate(`(() => { const mk = a => ({ x: 0, y: 0, angle: 0, speed: 0, alpha: a, color: '#fff' });
+            const arr = [mk(0.005), mk(0.005), mk(0.5), mk(0.005)]; stepParticles(arr); return arr.map(p => +p.alpha.toFixed(2)); })()`);
+        check('相鄰多顆粒子同時淡出時全部移除 (修正 forEach+splice 漏迭代)', JSON.stringify(step) === '[0.49]', JSON.stringify(step));
+        noErrors(page, '煙火');
+        await page.close();
+    }
+} catch (e) {
+    check('測試執行未中斷', false, e.stack || String(e));
+} finally {
+    await browser.close();
+    await server.close();
+}
+
+const failed = results.filter(r => !r.pass);
+console.log(`\n總計 ${results.length} 項，通過 ${results.length - failed.length}，失敗 ${failed.length}`);
+process.exit(failed.length ? 1 : 0);
