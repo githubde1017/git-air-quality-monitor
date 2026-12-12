@@ -175,6 +175,10 @@ try {
             const r ={ status: document.getElementById('play-status').textContent, sel: document.getElementById('quality-select').value, n: markersLayer.getLayers().length };
             document.getElementById('auto-play-check').checked = false; return r; })()`);
         check('自動輪播切換到「良好」並篩選地圖', play.status.includes('良好') && play.sel === '良好' && play.n === 2, JSON.stringify(play));
+        const skip = await page.evaluate(`(() => { document.getElementById('auto-play-check').checked = true; selectedCity = '台北市'; currentPlayIdx = -1; const seq = [];
+            for (let i = 0; i < 4; i++) { autoPlayStep(); seq.push(selectedQuality); }
+            selectedCity = '所有'; document.getElementById('auto-play-check').checked = false; return seq; })()`);
+        check('輪播跳過 0 站的等級（台北市只有良好、普通）', JSON.stringify(skip) === '["良好","普通","良好","普通"]', JSON.stringify(skip));
 
         // 過期重算：時間往後 2 小時，原本新鮮的資料變過期
         const re = await page.evaluate(`(() => { __setNow(${NOW} + 2 * 3600 * 1000); recheckStaleness();
@@ -284,6 +288,12 @@ try {
         check('整批過期：顯示警示、不攔截地圖操作', b.display === 'block' && b.pe === 'none' && b.text.includes('未更新') && b.hitIsMap, JSON.stringify(b));
         const lv = await page.evaluate(`[...stations.values()].every(r => r.level === '異常')`);
         check('整批過期：全部歸「異常」', lv);
+        const play = await page.evaluate(`(() => { document.getElementById('auto-play-check').checked = true; currentPlayIdx = -1; const seq = [];
+            for (let i = 0; i < 3; i++) { autoPlayStep(); seq.push(selectedQuality); }
+            const r = { seq, status: document.getElementById('play-status').textContent, markers: markersLayer.getLayers().length };
+            selectedCity = '不存在市'; autoPlayStep(); r.empty = document.getElementById('play-status').textContent; selectedCity = '所有';
+            document.getElementById('auto-play-check').checked = false; return r; })()`);
+        check('資料全過期時輪播跳過 0 站等級、停在「異常」不留白；全部 0 站時暫停並說明', JSON.stringify(play.seq) === '["異常","異常","異常"]' && play.status.includes('其他等級 0 站') && play.markers === 2 && play.empty === '輪播暫停：不存在市沒有可顯示的測站', JSON.stringify(play));
         noErrors(page, '情境 B');
         await page.close();
     }

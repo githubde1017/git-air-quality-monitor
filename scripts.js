@@ -459,21 +459,47 @@ function updateChart() {
 // --- 6. 自動輪播系統 ---
 function handleAutoPlay() {
     if (playTimer) clearInterval(playTimer);
-    playTimer = setInterval(() => {
-        const isEnabled = document.getElementById('auto-play-check').checked;
-        if (!isEnabled || stations.size === 0) {
-            document.getElementById('play-status').innerText = isEnabled ? "等待數據..." : "輪播暫停";
-            return;
-        }
+    playTimer = setInterval(autoPlayStep, 5000); // 每 5 秒切換
+}
 
-        currentPlayIdx = (currentPlayIdx + 1) % qualityLevels.length;
-        selectedQuality = qualityLevels[currentPlayIdx];
+// 目前縣市篩選下，各等級可畫在地圖上的測站數
+function levelCountsForCity() {
+    const counts = Object.fromEntries(qualityLevels.map(l => [l, 0]));
+    for (const rec of stations.values()) {
+        if (rec.hasCoord && (selectedCity === '所有' || rec.city === selectedCity)) counts[rec.level]++;
+    }
+    return counts;
+}
 
-        // 更新 UI
-        document.getElementById('quality-select').value = selectedQuality;
-        document.getElementById('play-status').innerText = `巡檢中: ${selectedQuality}`;
-        applyFilters(true); // 觸發運鏡
-    }, 5000); // 每 5 秒切換
+// 輪播一步：跳過 0 站的等級；全部為 0 時暫停並說明原因
+function autoPlayStep() {
+    const statusEl = document.getElementById('play-status');
+    const isEnabled = document.getElementById('auto-play-check').checked;
+    if (!isEnabled || stations.size === 0) {
+        statusEl.innerText = isEnabled ? "等待數據..." : "輪播暫停";
+        return;
+    }
+
+    const counts = levelCountsForCity();
+    let next = -1;
+    for (let i = 1; i <= qualityLevels.length; i++) {
+        const idx = (currentPlayIdx + i) % qualityLevels.length;
+        if (counts[qualityLevels[idx]] > 0) { next = idx; break; }
+    }
+    if (next < 0) {
+        statusEl.innerText = `輪播暫停：${selectedCity === '所有' ? '全台' : selectedCity}沒有可顯示的測站`;
+        return;
+    }
+
+    const unchanged = qualityLevels[next] === selectedQuality;
+    currentPlayIdx = next;
+    selectedQuality = qualityLevels[next];
+    const onlyOne = qualityLevels.filter(l => counts[l] > 0).length === 1;
+
+    // 更新 UI
+    document.getElementById('quality-select').value = selectedQuality;
+    statusEl.innerText = `巡檢中: ${selectedQuality}${onlyOne ? '（其他等級 0 站）' : ''}`;
+    if (!unchanged) applyFilters(true); // 觸發運鏡；只剩同一等級時不重複運鏡
 }
 
 // --- 工具與輔助函式 ---
