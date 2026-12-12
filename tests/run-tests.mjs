@@ -201,9 +201,65 @@ try {
     {
         const fail = [{ skip: 0, json: { value: [item(1, '甲', '台北市', 10, STALE)], '@iot.nextLink': `${API}?$skip=999` } }];
         const page = await openPage(fail);
-        await page.waitFor(`syncPromise === null && /同步中斷/.test(document.getElementById('station-status-summary').textContent)`);
+        await page.waitFor(`syncPromise === null && /部分完成|同步中斷/.test(document.getElementById('station-status-summary').textContent)`);
         const v = await page.evaluate(`({ fresh: document.getElementById('data-freshness').textContent, banner: getComputedStyle(document.getElementById('stale-banner')).display })`);
         check('同步中途失敗：仍顯示已取得資料的最新時間與過期警示', v.fresh.includes('2026/12/12 13:00') && v.banner === 'block', JSON.stringify(v));
+        await page.close();
+    }
+
+    // ---------- 2c. 定時自動重新同步 (時鐘模擬) ----------
+    {
+        let count = 0;
+        const page = await openPage(MIXED, { onRequest: () => count++ });
+        await page.waitFor(DONE);
+        count = 0;
+        const label0 = await page.evaluate(`document.getElementById('next-sync').textContent`);
+        check('狀態列顯示下次自動更新時間 (台灣時間，10 分鐘後)', /下次自動更新：16:1\d/.test(label0), label0);
+        const t1 = await page.evaluate(`(() => { __setNow(${NOW} + 9 * 60000); return autoSyncTick(); })()`);
+        check('未到 10 分鐘不會自動同步', t1 === false && count === 0, `tick=${t1}, requests=${count}`);
+        const t2 = await page.evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+            __setNow(${NOW} + 11 * 60000); return autoSyncTick(); })()`);
+        check('分頁在背景時跳過自動同步', t2 === false && count === 0, `tick=${t2}, requests=${count}`);
+        await page.evaluate(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+            document.dispatchEvent(new Event('visibilitychange')); true`);
+        const during = await page.evaluate(`({ tick: autoSyncTick(), label: document.getElementById('next-sync').textContent })`);
+        await page.waitFor(DONE);
+        const label1 = await page.evaluate(`document.getElementById('next-sync').textContent`);
+        check('回到前景且已過時間：補同步一次 (同步中再觸發不重複)', count === 2 && during.tick === false && during.label.includes('同步中') && /下次自動更新：16:2\d/.test(label1),
+            `requests=${count}, during=${JSON.stringify(during)}, after=${label1}`);
+        noErrors(page, '自動同步');
+        await page.close();
+    }
+
+    // ---------- 2d. 單頁失敗重試與部分完成 ----------
+    {
+        const hits = { 0: 0, 1000: 0 };
+        let failMode = 'twice';   // twice：第 2 頁前兩次 503；always：第 2 頁一直 503
+        const handler = (u) => {
+            const skip = Number(u.searchParams.get('$skip') || 0);
+            hits[skip]++;
+            if (skip === 1000 && (failMode === 'always' || (failMode === 'twice' && hits[1000] <= 2))) return { status: 503, body: 'busy' };
+            return pagedApi(MIXED)(u);
+        };
+        const page = await browser.newPage();
+        await page.setViewport(1366, 768);
+        await page.setRouter(makeRouter(handler));
+        await page.addInitScript(CLOCK_INIT);
+        await page.goto(server.url);
+        await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
+        await page.waitFor(DONE, { timeout: 20000 });
+        const r1 = await page.evaluate(`stations.size`);
+        check('第 2 頁暫時失敗 (503 兩次)：指數退避重試後完整同步', hits[1000] === 3 && r1 === 8, `page2 requests=${hits[1000]}, stations=${r1}`);
+        failMode = 'always'; hits[0] = 0; hits[1000] = 0;
+        const t0 = Date.now();
+        await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
+        await page.waitFor(`syncPromise === null && /部分完成/.test(document.getElementById('station-status-summary').textContent)`, { timeout: 30000 });
+        const r2 = await page.evaluate(`({ size: stations.size, log: document.getElementById('station-status-summary').textContent, markers: markersLayer.getLayers().length })`);
+        const waited = Date.now() - t0;
+        check('第 2 頁重試 3 次仍失敗：保留已抓到的資料並顯示部分完成', hits[1000] === 4 && r2.size === 8 && r2.markers === 8 && r2.log.includes('第 2 頁') && waited >= 6500,
+            `page2 requests=${hits[1000]}, waited=${waited}ms, ${JSON.stringify(r2)}`);
+        const errs = page.errors.filter(e => !/status of 503/.test(e));
+        check('重試與部分完成：除了模擬的 503 之外沒有 console error', errs.length === 0, errs.join(' | '));
         await page.close();
     }
 

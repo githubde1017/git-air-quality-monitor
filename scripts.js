@@ -143,7 +143,12 @@ async function fetchPage(url) {
     const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
     try {
         const res = await fetch(url, { signal: ctrl.signal });
-        if (!res.ok) throw new Error(`API 回應異常 (HTTP ${res.status})`);
+        if (!res.ok) {
+            const err = new Error(`API 回應異常 (HTTP ${res.status})`);
+            // 4xx 多半是請求本身有誤，重試無益；408、429 與 5xx 可重試
+            err.retryable = !(res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429);
+            throw err;
+        }
         return await res.json();
     } catch (e) {
         if (e.name === 'AbortError') throw new Error(`API 逾時 (${FETCH_TIMEOUT_MS / 1000} 秒)`);
@@ -153,16 +158,34 @@ async function fetchPage(url) {
     }
 }
 
+// 單頁失敗時以指數退避重試 (1、2、4 秒)，仍失敗才拋出
+const RETRY = { max: 3, baseMs: 1000 };
+async function fetchPageWithRetry(url, pageNo) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await fetchPage(url);
+        } catch (e) {
+            if (attempt >= RETRY.max || e.retryable === false) throw e;
+            const wait = RETRY.baseMs * 2 ** attempt;
+            addLog(`🔁 第 ${pageNo} 頁失敗，${wait / 1000} 秒後重試 (${attempt + 1}/${RETRY.max})：${e.message}`);
+            console.warn(`第 ${pageNo} 頁抓取失敗，準備重試`, e);
+            await new Promise(r => setTimeout(r, wait));
+        }
+    }
+}
+
 async function runSync() {
     addLog("🌐 啟動 IoT 大數據串接...");
     const gen = ++syncGen;
     let nextURL = API_URL;
     let received = 0;
+    let page = 1;
+    nextSyncAt = null;
+    updateNextSyncLabel();
 
     try {
-        let page = 1;
         while (nextURL) {
-            const json = await fetchPage(nextURL);
+            const json = await fetchPageWithRetry(nextURL, page);
             const newData = Array.isArray(json.value) ? json.value : [];
             received += newData.length;
             nextURL = json['@iot.nextLink'] || null;
@@ -177,10 +200,46 @@ async function runSync() {
         updateFreshness();
         updateChart(); // 數據全抓完後更新圖表
     } catch (e) {
-        addLog(`❌ 同步中斷: ${e.message}`);
-        console.error(e);
+        if (received > 0) {
+            // 重試仍失敗：保留已抓到的資料 (不移除本次未出現的測站)，標示部分完成
+            addLog(`⚠️ 部分完成：本次取得 ${received} 站，第 ${page} 頁重試後仍失敗（${e.message}）`);
+            console.warn('同步部分完成', e);
+        } else {
+            addLog(`❌ 同步中斷: ${e.message}`);
+            console.error(e);
+        }
         updateFreshness();   // 中途失敗也更新已取得資料的最新時間與警示
+        updateChart();
+    } finally {
+        scheduleNextSync();
     }
+}
+
+// --- 定時自動重新同步 ---
+// 每 AUTO_SYNC_MS 自動同步一次；同步中或分頁在背景時跳過，回到前景時若已過時間就補一次
+const AUTO_SYNC_MS = 10 * 60 * 1000;
+const AUTO_SYNC_CHECK_MS = 30 * 1000;
+const HM_FMT = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+let nextSyncAt = null;
+
+function scheduleNextSync() {
+    nextSyncAt = Date.now() + AUTO_SYNC_MS;
+    updateNextSyncLabel();
+}
+
+function updateNextSyncLabel() {
+    const el = document.getElementById('next-sync');
+    if (!el) return;
+    el.textContent = nextSyncAt === null
+        ?'下次自動更新：同步中…'
+        : `下次自動更新：${HM_FMT.format(new Date(nextSyncAt))}（每 ${AUTO_SYNC_MS / 60000} 分鐘）`;
+}
+
+function autoSyncTick() {
+    if (syncPromise || nextSyncAt === null || document.visibilityState === 'hidden') return false;
+    if (Date.now() < nextSyncAt) return false;
+    fetchData();
+    return true;
 }
 
 // 把 API 原始資料轉成測站紀錄 (外部字串一律轉成字串，之後只用 textContent 顯示)
@@ -639,6 +698,10 @@ window.onload = () => {
     // 3. 邏輯：啟動輪播監聽與過期重算
     handleAutoPlay();
     setInterval(recheckStaleness, STALE_RECHECK_MS);
+    setInterval(autoSyncTick, AUTO_SYNC_CHECK_MS);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') autoSyncTick();
+    });
 
     // 4. 事件綁定
     document.getElementById('city-select').onchange = (e) => {
