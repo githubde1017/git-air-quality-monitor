@@ -170,8 +170,10 @@ async function runSync() {
 function readItem(item, now) {
     const props = item?.Thing?.properties || {};
     const coord = item?.Thing?.Locations?.[0]?.location?.coordinates;
-    const lat = Array.isArray(coord) ? Number(coord[1]) : NaN;
-    const lng = Array.isArray(coord) ? Number(coord[0]) : NaN;
+    let lat = Array.isArray(coord) ? Number(coord[1]) : NaN;
+    let lng = Array.isArray(coord) ? Number(coord[0]) : NaN;
+    // 資料源有少數測站經緯度順序顛倒 (緯度 > 90 不可能)，對調回來，避免運鏡縮到全世界
+    if (Math.abs(lat) > 90 && Math.abs(lng) <= 90) [lat, lng] = [lng, lat];
     const raw = item?.Observations?.[0]?.result;
     return {
         name: String(item?.Thing?.name ?? ''),
