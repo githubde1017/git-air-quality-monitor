@@ -182,6 +182,9 @@ async function runSync() {
             // 重試仍失敗：保留已抓到的資料 (不移除本次未出現的測站)，標示部分完成
             addLog(`⚠️ 部分完成：本次取得 ${received} 站，第 ${page} 頁重試後仍失敗（${e.message}）`);
             console.warn('同步部分完成', e);
+        } else if (stations.size > 0) {
+            addLog(`⚠️ 本次同步失敗，沿用上次資料（${e.message}）`);
+            console.warn('同步失敗，沿用上次資料', e);
         } else {
             addLog(`❌ 同步中斷: ${e.message}`);
             console.error(e);
@@ -210,7 +213,7 @@ function updateNextSyncLabel() {
     if (!el) return;
     el.textContent = nextSyncAt === null
         ?'下次自動更新：同步中…'
-        : `下次自動更新：${HM_FMT.format(new Date(nextSyncAt))}（每 ${AUTO_SYNC_MS / 60000} 分鐘）`;
+        : `下次自動更新：${HM_FMT.format(new Date(nextSyncAt))}（台灣時間，每 ${AUTO_SYNC_MS / 60000} 分鐘）`;
 }
 
 function autoSyncTick() {
@@ -475,8 +478,10 @@ function levelCountsForCity() {
 function autoPlayStep() {
     const statusEl = document.getElementById('play-status');
     const isEnabled = document.getElementById('auto-play-check').checked;
-    if (!isEnabled || stations.size === 0) {
-        statusEl.innerText = isEnabled ? "等待數據..." : "輪播暫停";
+    if (!isEnabled) { statusEl.innerText = "輪播暫停"; return; }
+    if (stations.size === 0) {
+        // 同步進行中或尚未開始：等待；同步已結束仍 0 站：暫停並說明
+        statusEl.innerText = syncPromise || nextSyncAt === null ? "等待數據..." : "輪播暫停：目前沒有任何測站資料";
         return;
     }
 

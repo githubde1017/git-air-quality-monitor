@@ -219,6 +219,9 @@ try {
         await page.waitFor(`syncPromise === null && /部分完成|同步中斷/.test(document.getElementById('station-status-summary').textContent)`);
         const v = await page.evaluate(`({ fresh: document.getElementById('data-freshness').textContent, banner: getComputedStyle(document.getElementById('stale-banner')).display })`);
         check('同步中途失敗：仍顯示已取得資料的最新時間與過期警示', v.fresh.includes('2026/12/12 13:00') && v.banner === 'block', JSON.stringify(v));
+        const empty = await page.evaluate(`(() => { stations.clear(); document.getElementById('auto-play-check').checked = true; autoPlayStep();
+            document.getElementById('auto-play-check').checked = false; return document.getElementById('play-status').textContent; })()`);
+        check('同步已結束但 0 站：輪播暫停並說明原因', empty === '輪播暫停：目前沒有任何測站資料', empty);
         await page.close();
     }
 
@@ -254,6 +257,7 @@ try {
             const skip = Number(u.searchParams.get('$skip') || 0);
             hits[skip]++;
             if (skip === 1000 && (failMode === 'always' || (failMode === 'twice' && hits[1000] <= 2))) return { status: 503, body: 'busy' };
+            if (skip === 0 && failMode === 'page1') return { status: 503, body: 'busy' };
             return pagedApi(MIXED)(u);
         };
         const page = await browser.newPage();
@@ -273,6 +277,11 @@ try {
         const waited = Date.now() - t0;
         check('第 2 頁重試 3 次仍失敗：保留已抓到的資料並顯示部分完成', hits[1000] === 4 && r2.size === 8 && r2.markers === 8 && r2.log.includes('第 2 頁') && waited >= 6500,
             `page2 requests=${hits[1000]}, waited=${waited}ms, ${JSON.stringify(r2)}`);
+        failMode = 'page1';
+        await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
+        await page.waitFor(`syncPromise === null && /沿用上次資料/.test(document.getElementById('station-status-summary').textContent)`, { timeout: 30000 });
+        const r3 = await page.evaluate(`({ size: stations.size, markers: markersLayer.getLayers().length })`);
+        check('第 1 頁重試仍失敗但已有上次資料：顯示「沿用上次資料」並保留測站', r3.size === 8 && r3.markers === 8, JSON.stringify(r3));
         const errs = page.errors.filter(e => !/status of 503/.test(e));
         check('重試與部分完成：除了模擬的 503 之外沒有 console error', errs.length === 0, errs.join(' | '));
         await page.close();
@@ -421,7 +430,7 @@ try {
             await new Promise(r => setTimeout(r, 400));
             const v = await page.evaluate(`(() => {
                 const vw = window.innerWidth;
-                const bad = [...document.querySelectorAll('#dashboard button, #dashboard select, #play-status, .switch, #station-status-summary')]
+                const bad = [...document.querySelectorAll('#dashboard button, #dashboard select, #play-status, .switch, #station-status-summary, .map-floating-timer')]
                     .map(el => [el.id || el.className || el.tagName, el.getBoundingClientRect()])
                     .filter(([, r]) => r.left < -0.5 || r.right > vw + 0.5 || r.width === 0)
                     .map(([n, r]) => n + ':' + Math.round(r.left) + '-' + Math.round(r.right));

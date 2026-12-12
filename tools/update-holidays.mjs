@@ -37,7 +37,10 @@ function parseArgs(argv) {
     const args = { year: null, csv: null, dryRun: false, check: false };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
-        if (a === '--csv') args.csv = argv[++i];
+        if (a === '--csv') {
+            args.csv = argv[++i];
+            if (!args.csv || args.csv.startsWith('--')) throw new Error('--csv 後面要接 CSV 檔案路徑');
+        }
         else if (a === '--dry-run') args.dryRun = true;
         else if (a === '--check') args.check = true;
         else if (/^\d{4}$/.test(a)) args.year = Number(a);
@@ -55,13 +58,20 @@ function decodeCsv(buf) {
 
 async function downloadCsv(year) {
     const roc = year - 1911;
-    const meta = await (await fetch(DATASET_API)).json();
-    const dist = (meta?.result?.distribution || []).filter(d =>
-        d.resourceFormat === 'CSV' && d.resourceDescription.startsWith(`${roc}年中華民國政府行政機關辦公日曆表`) && !d.resourceDescription.includes('Google'));
-    if (dist.length === 0) throw new Error(`data.gov.tw 找不到 ${roc} 年（${year}）的辦公日曆表 CSV；人事總處通常於每年 6 月公布次年日曆，或改用 --csv 讀本機檔案`);
-    const pick = dist[dist.length - 1];   // 同年有更新版時取最後一筆
+    const metaRes = await fetch(DATASET_API, { signal: AbortSignal.timeout(30000) });
+    if (!metaRes.ok) throw new Error(`data.gov.tw 資料集資訊 HTTP ${metaRes.status}；可手動下載後改用 --csv`);
+    const meta = await metaRes.json();
+    const dist = (meta?.result?.distribution || []).filter(d => {
+        const desc = String(d?.resourceDescription || '');
+        return d?.resourceFormat === 'CSV' && d?.resourceDownloadUrl && desc.startsWith(`${roc}年中華民國政府行政機關辦公日曆表`) && !desc.includes('Google');
+    });
+    if (dist.length === 0) throw new Error(`data.gov.tw 找不到 ${roc} 年（${year}）的辦公日曆表 CSV；人事總處通常於每年 6～7 月公布次年日曆，或改用 --csv 讀本機檔案`);
+    // 同年有多筆 (更新版) 時取修改時間最新者；無時間欄位則取最後一筆
+    const time = d => Date.parse(d.resourceModifiedDate || d.resourceCreatedDate || '') || 0;
+    const pick = dist.reduce((a, b) => (time(b) >= time(a) ? b : a));
+    if (dist.length > 1) console.log(`同年有 ${dist.length} 筆 CSV，取最新一筆`);
     console.log(`下載：${pick.resourceDescription}\n  ${pick.resourceDownloadUrl}`);
-    const res = await fetch(pick.resourceDownloadUrl);
+    const res = await fetch(pick.resourceDownloadUrl, { signal: AbortSignal.timeout(60000) });
     if (!res.ok) throw new Error(`下載失敗 HTTP ${res.status}；可手動下載後改用 --csv`);
     return Buffer.from(await res.arrayBuffer());
 }
