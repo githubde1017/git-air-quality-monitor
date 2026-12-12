@@ -41,3 +41,4 @@ date,commit,metric,value,command
 2026-12-13,a1f4a64,real_api_load_ms_desktop,43920,node tests/real-api.mjs 20261213
 2026-12-13,a1f4a64,real_api_load_ms_mobile,42343,node tests/real-api.mjs 20261213
 2026-12-13,a1f4a64,real_api_stations,10983,node tests/real-api.mjs 20261213
+2026-12-13,02d406d,functional_tests_passed,76/76,node tests/run-tests.mjs
