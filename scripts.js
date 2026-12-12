@@ -109,7 +109,35 @@ function updateClocks() {
 // 環保署開放資料 API (含 nextLink 機制)；伺服器每頁上限 1000 筆；加選 phenomenonTime 以判斷資料是否過期
 const API_URL = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams?$top=1000&$expand=Thing($select=name,properties),Thing/Locations($select=location/coordinates),Observations($orderby=phenomenonTime%20desc;$top=1;$select=result,phenomenonTime)&$filter=name%20eq%20%27PM2.5%27';
 
-async function fetchData() {
+const FETCH_TIMEOUT_MS = 30000;   // 單頁逾時，避免卡住整個同步
+let syncPromise = null;           // 同步進行中的 Promise；有值時忽略新的更新請求
+
+// 同一時間只允許一條同步：進行中再按「更新」會被忽略，不會產生第二條抓取
+function fetchData() {
+    if (syncPromise) {
+        addLog("⏳ 同步進行中，已略過重複的更新請求");
+        return syncPromise;
+    }
+    syncPromise = runSync().finally(() => { syncPromise = null; });
+    return syncPromise;
+}
+
+async function fetchPage(url) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+    try {
+        const res = await fetch(url, { signal: ctrl.signal });
+        if (!res.ok) throw new Error(`API 回應異常 (HTTP ${res.status})`);
+        return await res.json();
+    } catch (e) {
+        if (e.name === 'AbortError') throw new Error(`API 逾時 (${FETCH_TIMEOUT_MS / 1000} 秒)`);
+        throw e;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function runSync() {
     addLog("🌐 啟動 IoT 大數據串接...");
     const gen = ++syncGen;
     let nextURL = API_URL;
@@ -118,10 +146,7 @@ async function fetchData() {
     try {
         let page = 1;
         while (nextURL) {
-            const res = await fetch(nextURL);
-            if (!res.ok) throw new Error("API 回應異常");
-
-            const json = await res.json();
+            const json = await fetchPage(nextURL);
             const newData = Array.isArray(json.value) ? json.value : [];
             received += newData.length;
             nextURL = json['@iot.nextLink'] || null;
@@ -327,6 +352,13 @@ function updateChart() {
 
     if (myChart) myChart.destroy();
 
+    // 對數軸無法表示 0 (log 0 無定義，0 筆的長條會消失且可能讓軸範圍異常)，
+    // 因此任一等級為 0 筆時改用線性軸；全部大於 0 時維持對數軸避免差異過大
+    const hasZero = Object.values(counts).some(v => v === 0);
+    const yScale = hasZero
+        ? { type: 'linear', beginAtZero: true, ticks: { precision: 0 } }
+        : { type: 'logarithmic' };
+
     myChart = new Chart(ctx, {
         type: 'bar',
         data: {
@@ -340,7 +372,7 @@ function updateChart() {
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            scales: { y: { beginAtZero: true, type: 'logarithmic' } }, // 對數座標避免差異過大
+            scales: { y: yScale },
             plugins: { legend: { display: false } },
             onClick: (e, elements) => {
                 // 關鍵修復：判斷點擊的是長條還是背景
@@ -472,54 +504,75 @@ function updateCityDropdown(rebuild = false) {
 
 function closeStartModal() {
     document.getElementById('modal').style.display = 'none';
+    stopFireworks();
 }
 
-// 煙火特效 (維持原樣，增加效能檢查)
+// 煙火特效：關閉開場視窗後停止發射計時器與動畫
+const fireworks = { timer: null, rafId: null, particles: [] };
+
+function isModalOpen() {
+    return document.getElementById('modal').style.display !== 'none';
+}
+
+// 更新粒子並移除已淡出者；倒序走訪，splice 不會漏掉下一顆
+function stepParticles(particles, draw) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += Math.cos(p.angle) * p.speed;
+        p.y += Math.sin(p.angle) * p.speed + 0.5; // 重力
+        p.alpha -= 0.01;
+        if (p.alpha <= 0) { particles.splice(i, 1); continue; }
+        if (draw) draw(p);
+    }
+}
+
+function stopFireworks() {
+    if (fireworks.timer !== null) { clearInterval(fireworks.timer); fireworks.timer = null; }
+    if (fireworks.rafId !== null) { cancelAnimationFrame(fireworks.rafId); fireworks.rafId = null; }
+    fireworks.particles.length = 0;
+}
+
 function initFireworks() {
     const canvas = document.getElementById('fireworks-canvas');
-    if(!canvas) return;
+    if (!canvas || !isModalOpen()) return;
+    stopFireworks();
     const ctx = canvas.getContext('2d');
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 
-    let particles = [];
+    const particles = fireworks.particles;
+    const drawParticle = p => {
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+        ctx.fill();
+    };
     function animate() {
-        if(document.getElementById('modal').style.display === 'none') return; // 關閉視窗後停止渲染
+        fireworks.rafId = null;
+        if (!isModalOpen()) { stopFireworks(); return; } // 關閉視窗後停止渲染
 
+        ctx.globalAlpha = 1;
         ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        particles.forEach((p, i) => {
-            p.x += Math.cos(p.angle) * p.speed;
-            p.y += Math.sin(p.angle) * p.speed + 0.5; // 重力
-            p.alpha -= 0.01;
-
-            ctx.globalAlpha = p.alpha;
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
-            ctx.fill();
-
-            if (p.alpha <= 0) particles.splice(i, 1);
-        });
-        requestAnimationFrame(animate);
+        stepParticles(particles, drawParticle);
+        fireworks.rafId = requestAnimationFrame(animate);
     }
     animate();
 
     // 定時發射煙火
-    setInterval(() => {
-        if (document.getElementById('modal').style.display !== 'none') {
-            const x = Math.random() * canvas.width;
-            const y = canvas.height * 0.5 + Math.random() * 200;
-            const color = `hsl(${Math.random() * 360}, 100%, 60%)`;
-            for (let i = 0; i < 40; i++) {
-                particles.push({
-                    x: x, y: y, color: color,
-                    angle: Math.random() * Math.PI * 2,
-                    speed: Math.random() * 4 + 1,
-                    alpha: 1
-                });
-            }
+    fireworks.timer = setInterval(() => {
+        if (!isModalOpen()) { stopFireworks(); return; }
+        const x = Math.random() * canvas.width;
+        const y = canvas.height * 0.5 + Math.random() * 200;
+        const color = `hsl(${Math.random() * 360}, 100%, 60%)`;
+        for (let i = 0; i < 40; i++) {
+            particles.push({
+                x: x, y: y, color: color,
+                angle: Math.random() * Math.PI * 2,
+                speed: Math.random() * 4 + 1,
+                alpha: 1
+            });
         }
     }, 600);
 }
