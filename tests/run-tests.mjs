@@ -110,6 +110,9 @@ try {
         check('篩選「異常」：清單 3 筆、地圖 3 點', f.cards === 3 && f.markers === 3, JSON.stringify(f));
         const markerIds = await page.evaluate(`(() => { const ids = [...stations.values()].map(r => r.marker && L.stamp(r.marker)); const s = document.getElementById('quality-select'); s.value = '所有'; s.dispatchEvent(new Event('change')); const again = [...stations.values()].map(r => r.marker && L.stamp(r.marker)); return { same: ids.every((v, i) => !v || v === again[i]), total: markersLayer.getLayers().length }; })()`);
         check('切換篩選時重用既有 marker (不重建)', markerIds.same && markerIds.total === 8, JSON.stringify(markerIds));
+        const attr = await page.evaluate(`(() => { const a = document.querySelector('.leaflet-control-attribution a[href="https://www.openstreetmap.org/copyright"]');
+            const r = a && a.getBoundingClientRect(); return { text: a?.textContent, visible: !!r && r.width > 0 && r.bottom <= innerHeight }; })()`);
+        check('地圖右下角標示 OpenStreetMap 出處並連到版權頁', attr.text === 'OpenStreetMap' && attr.visible, JSON.stringify(attr));
         check('地圖使用 Canvas renderer', await page.evaluate(`!!document.querySelector('#map .leaflet-overlay-pane canvas') && !document.querySelector('#map .leaflet-overlay-pane svg')`));
 
         // XSS：名稱與縣市含 <img onerror>

@@ -25,7 +25,11 @@ const TW_TIME_FMT = new Intl.DateTimeFormat('zh-TW', {
 // 上萬個點改用 Canvas 繪製 (preferCanvas + 共用 renderer)，避免上萬個 SVG 節點
 const canvasRenderer = L.canvas({ padding: 0.5 });
 const map = L.map('map', { zoomControl: false, tap: true, preferCanvas: true, renderer: canvasRenderer }).setView([23.6, 121.0], 7);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+// OSM 圖磚使用政策：須標示出處；官方建議用不帶子網域的 tile.openstreetmap.org
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 貢獻者'
+}).addTo(map);
 markersLayer.addTo(map);
 
 // --- 人文巡檢引擎：按年份的節日／節氣資料 ---
