@@ -1,8 +1,14 @@
 // --- 全域變數定義 ---
-let allData = []; 
-let markersLayer = L.layerGroup(); 
+// 測站資料：id -> 紀錄 { id, name, city, val, time, level, lat, lng, marker, onMap, card, gen }
+// marker 建立後重複使用；篩選／輪播只增減圖層上的 marker，不重建
+const stations = new Map();
+const knownCities = new Set();
+const LIST_LIMIT = 100;      // 右側清單最多顯示筆數 (避免 DOM 過重)
+let listRecs = [];           // 目前顯示在清單中的紀錄
+let syncGen = 0;             // 第幾次同步，用來找出已下架的測站
+let markersLayer = L.layerGroup();
 let myChart = null;
-let selectedCity = '所有'; 
+let selectedCity = '所有';
 let selectedQuality = '所有';
 let playTimer = null;
 const qualityLevels = ['良好', '普通', '不良', '危害', '異常'];
@@ -16,7 +22,9 @@ const TW_TIME_FMT = new Intl.DateTimeFormat('zh-TW', {
 });
 
 // --- 1. 地圖初始化 (立即執行) ---
-const map = L.map('map', { zoomControl: false, tap: true }).setView([23.6, 121.0], 7);
+// 上萬個點改用 Canvas 繪製 (preferCanvas + 共用 renderer)，避免上萬個 SVG 節點
+const canvasRenderer = L.canvas({ padding: 0.5 });
+const map = L.map('map', { zoomControl: false, tap: true, preferCanvas: true, renderer: canvasRenderer }).setView([23.6, 121.0], 7);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
 markersLayer.addTo(map);
 
@@ -77,11 +85,11 @@ function getSpecialDateInfo(date) {
 function updateClocks() {
     const now = new Date();
     const info = getSpecialDateInfo(now);
-    
+
     // 更新側欄時鐘
     document.getElementById('side-time').innerText = now.toLocaleTimeString('zh-TW', { hour12: false });
     document.getElementById('lunar-info').innerText = `農曆 ${info.lunar} | ${info.text}`;
-    
+
     // 更新開場文字 (若視窗還在)
     const greetingEl = document.getElementById('dynamic-greeting');
     if(greetingEl) greetingEl.innerText = info.text;
@@ -98,35 +106,33 @@ function updateClocks() {
 }
 
 // --- 3. 核心：全台數據分頁串接 (非阻塞模式) ---
+// 環保署開放資料 API (含 nextLink 機制)；伺服器每頁上限 1000 筆；加選 phenomenonTime 以判斷資料是否過期
+const API_URL = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams?$top=1000&$expand=Thing($select=name,properties),Thing/Locations($select=location/coordinates),Observations($orderby=phenomenonTime%20desc;$top=1;$select=result,phenomenonTime)&$filter=name%20eq%20%27PM2.5%27';
+
 async function fetchData() {
     addLog("🌐 啟動 IoT 大數據串接...");
-    allData = []; // 清空舊資料
-    
-    // 環保署開放資料 API (含 nextLink 機制)
-    // 伺服器每頁上限 1000 筆；加選 phenomenonTime 以判斷資料是否過期
-    let nextURL = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams?$top=1000&$expand=Thing($select=name,properties),Thing/Locations($select=location/coordinates),Observations($orderby=phenomenonTime%20desc;$top=1;$select=result,phenomenonTime)&$filter=name%20eq%20%27PM2.5%27';
-    
+    const gen = ++syncGen;
+    let nextURL = API_URL;
+    let received = 0;
+
     try {
         let page = 1;
         while (nextURL) {
-            // 使用 await fetch 但不阻塞 UI 渲染
             const res = await fetch(nextURL);
             if (!res.ok) throw new Error("API 回應異常");
-            
+
             const json = await res.json();
-            const newData = json.value || [];
-            allData = allData.concat(newData);
+            const newData = Array.isArray(json.value) ? json.value : [];
+            received += newData.length;
             nextURL = json['@iot.nextLink'] || null;
-            
-            addLog(`📡 第 ${page} 頁同步完成 (累計 ${allData.length} 站)...`);
-            
-            // 重要：每一頁抓完就先更新一次 UI，讓使用者有感
-            refreshUI(false); 
-            updateCityDropdown();
-            
+
+            // 每一頁只把新資料加上地圖／清單，不清空重畫
+            ingestPage(newData, gen);
+            addLog(`📡 第 ${page} 頁同步完成 (累計 ${received} 站)...`);
             page++;
         }
-        addLog(`✅ 全台同步完成 (共 ${allData.length} 測站)`);
+        removeMissingStations(gen);
+        addLog(`✅ 全台同步完成 (共 ${stations.size} 測站)`);
         updateFreshness();
         updateChart(); // 數據全抓完後更新圖表
     } catch (e) {
@@ -135,55 +141,169 @@ async function fetchData() {
     }
 }
 
-// --- 4. 介面渲染 (地圖與清單) ---
-function refreshUI(flyTo = true) {
-    markersLayer.clearLayers();
-    const listEl = document.getElementById('station-info-list');
-    if (listEl) listEl.innerHTML = ''; // 清空清單
-    
-    const points = [];
-    let count = 0;
+// 把 API 原始資料轉成測站紀錄 (外部字串一律轉成字串，之後只用 textContent 顯示)
+function readItem(item, now) {
+    const props = item?.Thing?.properties || {};
+    const coord = item?.Thing?.Locations?.[0]?.location?.coordinates;
+    const lat = Array.isArray(coord) ? Number(coord[1]) : NaN;
+    const lng = Array.isArray(coord) ? Number(coord[0]) : NaN;
+    const raw = item?.Observations?.[0]?.result;
+    return {
+        name: String(item?.Thing?.name ?? ''),
+        city: String(props.city || props.county || ''),
+        val: raw === null || raw === undefined ? null : raw,
+        time: getObsTime(item),
+        level: classifyItem(item, now),
+        lat, lng,
+        hasCoord: Number.isFinite(lat) && Number.isFinite(lng)
+    };
+}
 
-    // 效能優化：只處理當前篩選條件的資料
-    for (const item of allData) {
-        const city = item.Thing.properties.city || item.Thing.properties.county;
-        const val = item.Observations[0]?.result ?? -1;
-        const level = classifyItem(item);
-
-        // 篩選邏輯
-        if ((selectedCity === '所有' || city === selectedCity) && 
-            (selectedQuality === '所有' || level === selectedQuality)) {
-            
-            const coord = item.Thing.Locations[0].location.coordinates;
-            const lat = coord[1], lng = coord[0];
-            
-            // 繪製地圖點
-            const marker = L.circleMarker([lat, lng], {
-                radius: 6,
-                fillColor: getColor(level),
-                color: '#fff',
-                weight: 1,
-                fillOpacity: 0.8
-            }).bindPopup(`<strong>${item.Thing.name}</strong><br>數值: ${val}<br>等級: ${level}<br>觀測: ${formatTW(getObsTime(item))}`);
-            
-            markersLayer.addLayer(marker);
-            points.push([lat, lng]);
-
-            // 繪製右側清單卡片 (限制顯示前 100 筆以免 DOM過重)
-            if (count < 100 && listEl) {
-                const card = document.createElement('div');
-                card.className = 'station-card';
-                card.style.borderLeft = `5px solid ${getColor(level)}`;
-                card.innerHTML = `<div style="font-weight:bold">${item.Thing.name}</div><div style="font-size:12px;color:#666">${city} | PM2.5: ${val}</div>`;
-                card.onclick = () => {
-                    map.flyTo([lat, lng], 15);
-                    marker.openPopup();
-                };
-                listEl.appendChild(card);
-            }
-            count++;
+function ingestPage(items, gen) {
+    const now = Date.now();
+    let newCities = false;
+    for (const item of items) {
+        const info = readItem(item, now);
+        const id = item?.['@iot.id'] ?? `${info.name}@${info.lat},${info.lng}`;
+        let rec = stations.get(id);
+        if (!rec) {
+            rec = { id, marker: null, markerLevel: null, onMap: false, card: null, ...info };
+            stations.set(id, rec);
+        } else {
+            const moved = rec.lat !== info.lat || rec.lng !== info.lng;
+            Object.assign(rec, info);
+            if (moved && rec.marker && rec.hasCoord) rec.marker.setLatLng([rec.lat, rec.lng]);
         }
+        rec.gen = gen;
+        if (rec.city && !knownCities.has(rec.city)) { knownCities.add(rec.city); newCities = true; }
+
+        syncMarker(rec);
+        if (rec.card) updateCard(rec);
+        else if (listRecs.length < LIST_LIMIT && matchesFilter(rec)) appendCard(rec);
     }
+    if (newCities) updateCityDropdown();
+}
+
+// 同步完成後移除本次沒出現的測站
+function removeMissingStations(gen) {
+    let cityRemoved = false;
+    for (const [id, rec] of stations) {
+        if (rec.gen === gen) continue;
+        if (rec.onMap) markersLayer.removeLayer(rec.marker);
+        stations.delete(id);
+    }
+    rebuildList();   // 等級可能改變，清單依目前篩選重排 (最多 LIST_LIMIT 筆)
+    const cities = new Set();
+    for (const rec of stations.values()) if (rec.city) cities.add(rec.city);
+    for (const c of knownCities) if (!cities.has(c)) { knownCities.delete(c); cityRemoved = true; }
+    if (cityRemoved) updateCityDropdown(true);
+}
+
+// --- 4. 介面渲染 (地圖與清單) ---
+function matchesFilter(rec) {
+    return (selectedCity === '所有' || rec.city === selectedCity) &&
+           (selectedQuality === '所有' || rec.level === selectedQuality);
+}
+
+function displayValue(rec) {
+    return rec.val === null ? '無資料' : String(rec.val);
+}
+
+function buildPopup(rec) {
+    const box = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = rec.name;
+    box.appendChild(title);
+    for (const line of [`數值: ${displayValue(rec)}`, `等級: ${rec.level}`, `觀測: ${formatTW(rec.time)}`]) {
+        box.appendChild(document.createElement('br'));
+        box.appendChild(document.createTextNode(line));
+    }
+    return box;
+}
+
+function createMarker(rec) {
+    const marker = L.circleMarker([rec.lat, rec.lng], {
+        renderer: canvasRenderer,
+        radius: 6,
+        fillColor: getColor(rec.level),
+        color: '#fff',
+        weight: 1,
+        fillOpacity: 0.8
+    });
+    marker.bindPopup(() => buildPopup(rec));   // 開啟時才產生內容，數值永遠最新
+    rec.markerLevel = rec.level;
+    return marker;
+}
+
+// 依目前篩選讓 marker 出現或隱藏；marker 只建立一次，之後重複使用
+function syncMarker(rec) {
+    const want = rec.hasCoord && matchesFilter(rec);
+    if (want) {
+        if (!rec.marker) rec.marker = createMarker(rec);
+        else if (rec.markerLevel !== rec.level) {
+            rec.marker.setStyle({ fillColor: getColor(rec.level) });
+            rec.markerLevel = rec.level;
+        }
+        if (!rec.onMap) { markersLayer.addLayer(rec.marker); rec.onMap = true; }
+    } else if (rec.onMap) {
+        markersLayer.removeLayer(rec.marker);
+        rec.onMap = false;
+    }
+}
+
+function fillCard(card, rec) {
+    card.style.borderLeft = `5px solid ${getColor(rec.level)}`;
+    card.firstChild.textContent = rec.name;
+    card.lastChild.textContent = `${rec.city} | PM2.5: ${displayValue(rec)}`;
+}
+
+function appendCard(rec) {
+    const listEl = document.getElementById('station-info-list');
+    if (!listEl) return;
+    const card = document.createElement('div');
+    card.className = 'station-card';
+    const nameEl = document.createElement('div');
+    nameEl.style.fontWeight = 'bold';
+    const subEl = document.createElement('div');
+    subEl.style.fontSize = '12px';
+    subEl.style.color = '#666';
+    card.append(nameEl, subEl);
+    fillCard(card, rec);
+    card.onclick = () => {
+        if (!rec.hasCoord) return;
+        map.flyTo([rec.lat, rec.lng], 15);
+        syncMarker(rec);
+        if (rec.marker && rec.onMap) rec.marker.openPopup();
+    };
+    rec.card = card;
+    listRecs.push(rec);
+    listEl.appendChild(card);
+}
+
+function updateCard(rec) {
+    fillCard(rec.card, rec);
+}
+
+// 清單最多 LIST_LIMIT 筆，篩選改變時才整份重建
+function rebuildList() {
+    const listEl = document.getElementById('station-info-list');
+    for (const rec of listRecs) rec.card = null;
+    listRecs = [];
+    if (listEl) listEl.replaceChildren();
+    for (const rec of stations.values()) {
+        if (listRecs.length >= LIST_LIMIT) break;
+        if (matchesFilter(rec)) appendCard(rec);
+    }
+}
+
+// 篩選條件改變 (下拉、圖表點擊、輪播)：重用既有 marker，只增減差異
+function applyFilters(flyTo = true) {
+    const points = [];
+    for (const rec of stations.values()) {
+        syncMarker(rec);
+        if (rec.onMap) points.push([rec.lat, rec.lng]);
+    }
+    rebuildList();
 
     // 視角運鏡
     if (flyTo && points.length > 0) {
@@ -196,16 +316,14 @@ function updateChart() {
     const canvas = document.getElementById('station-chart');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    
+
     // 計算各等級數量
     const counts = { '良好': 0, '普通': 0, '不良': 0, '危害': 0, '異常': 0 };
-    allData.forEach(i => {
-        const city = i.Thing.properties.city || i.Thing.properties.county;
-        if (selectedCity === '所有' || city === selectedCity) {
-            const lv = classifyItem(i);
-            if (counts[lv] !== undefined) counts[lv]++;
+    for (const rec of stations.values()) {
+        if (selectedCity === '所有' || rec.city === selectedCity) {
+            if (counts[rec.level] !== undefined) counts[rec.level]++;
         }
-    });
+    }
 
     if (myChart) myChart.destroy();
 
@@ -236,7 +354,7 @@ function updateChart() {
                 }
                 // 同步更新下拉選單與地圖
                 document.getElementById('quality-select').value = selectedQuality;
-                refreshUI(true);
+                applyFilters(true);
             },
             onHover: (event, chartElement) => {
                 event.native.target.style.cursor = chartElement[0] ? 'pointer' : 'default';
@@ -250,23 +368,23 @@ function handleAutoPlay() {
     if (playTimer) clearInterval(playTimer);
     playTimer = setInterval(() => {
         const isEnabled = document.getElementById('auto-play-check').checked;
-        if (!isEnabled || allData.length === 0) {
+        if (!isEnabled || stations.size === 0) {
             document.getElementById('play-status').innerText = isEnabled ? "等待數據..." : "輪播暫停";
             return;
         }
 
         currentPlayIdx = (currentPlayIdx + 1) % qualityLevels.length;
         selectedQuality = qualityLevels[currentPlayIdx];
-        
+
         // 更新 UI
         document.getElementById('quality-select').value = selectedQuality;
         document.getElementById('play-status').innerText = `巡檢中: ${selectedQuality}`;
-        refreshUI(true); // 觸發運鏡
+        applyFilters(true); // 觸發運鏡
     }, 5000); // 每 5 秒切換
 }
 
 // --- 工具與輔助函式 ---
-function getLevel(v) { 
+function getLevel(v) {
     if (v < 0) return '異常';
     if (v <= 35) return '良好';
     if (v <= 75) return '普通';
@@ -276,7 +394,7 @@ function getLevel(v) {
 
 // 取觀測時間 (毫秒)；phenomenonTime 可能是區間 "start/end"，取結束時間
 function getObsTime(item) {
-    const t = item.Observations?.[0]?.phenomenonTime;
+    const t = item?.Observations?.[0]?.phenomenonTime;
     if (!t) return null;
     const ms = Date.parse(String(t).split('/').pop());
     return Number.isFinite(ms) ? ms : null;
@@ -288,7 +406,7 @@ function isStale(obsTime, now = Date.now()) {
 
 // 等級判定：數值門檻沿用 getLevel；無觀測、負值或過期一律歸「異常」
 function classifyItem(item, now = Date.now()) {
-    const raw = item.Observations?.[0]?.result;
+    const raw = item?.Observations?.[0]?.result;
     const val = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
     if (!Number.isFinite(val)) return '異常';
     if (isStale(getObsTime(item), now)) return '異常';
@@ -302,15 +420,14 @@ function formatTW(ms) {
 // 狀態列顯示資料最新時間；整批都過期時顯示警示 (不擋操作)
 function updateFreshness() {
     let latest = null;
-    for (const item of allData) {
-        const t = getObsTime(item);
-        if (t !== null && (latest === null || t > latest)) latest = t;
+    for (const rec of stations.values()) {
+        if (rec.time !== null && (latest === null || rec.time > latest)) latest = rec.time;
     }
     const infoEl = document.getElementById('data-freshness');
     if (infoEl) infoEl.textContent = `資料最新時間：${formatTW(latest)}（台灣時間）`;
     const banner = document.getElementById('stale-banner');
     if (banner) {
-        const allStale = allData.length > 0 && isStale(latest);
+        const allStale = stations.size > 0 && isStale(latest);
         banner.textContent = allStale
             ? `⚠️ 資料源已逾 ${STALE_THRESHOLD_MS / 3600000} 小時未更新（最新 ${formatTW(latest)}），以下數值非即時`
             : '';
@@ -319,7 +436,7 @@ function updateFreshness() {
 }
 
 function getColor(l) {
-    return {'良好':'#28a745','普通':'#ffc107','不良':'#fd7e14','危害':'#dc3545','異常':'#6c757d'}[l]; 
+    return {'良好':'#28a745','普通':'#ffc107','不良':'#fd7e14','危害':'#dc3545','異常':'#6c757d'}[l];
 }
 
 function addLog(msg) {
@@ -330,24 +447,31 @@ function addLog(msg) {
     }
 }
 
-function updateCityDropdown() {
+// 縣市下拉：只插入新出現的縣市 (依排序位置)；rebuild=true 時才整份重建
+function updateCityDropdown(rebuild = false) {
     const s = document.getElementById('city-select');
     const currentVal = s.value;
-    // 提取所有不重複縣市並排序
-    const cities = [...new Set(allData.map(i => i.Thing.properties.city || i.Thing.properties.county))]
-                   .filter(x => x).sort();
-    
-    s.innerHTML = '<option value="所有">所有縣市</option>';
-    cities.forEach(c => {
+    if (rebuild) {
+        while (s.options.length > 1) s.remove(1);
+    }
+    const existing = new Set([...s.options].slice(1).map(o => o.value));
+    for (const c of [...knownCities].sort()) {
+        if (existing.has(c)) continue;
         const opt = document.createElement('option');
-        opt.value = opt.text = c;
-        s.appendChild(opt);
-    });
-    s.value = currentVal; // 保持用戶原本的選擇
+        opt.value = c;
+        opt.textContent = c;
+        let before = null;
+        for (let i = 1; i < s.options.length; i++) {
+            if (s.options[i].value > c) { before = s.options[i]; break; }
+        }
+        s.insertBefore(opt, before);
+        existing.add(c);
+    }
+    s.value = existing.has(currentVal) ? currentVal : '所有'; // 保持用戶原本的選擇
 }
 
-function closeStartModal() { 
-    document.getElementById('modal').style.display = 'none'; 
+function closeStartModal() {
+    document.getElementById('modal').style.display = 'none';
 }
 
 // 煙火特效 (維持原樣，增加效能檢查)
@@ -355,27 +479,27 @@ function initFireworks() {
     const canvas = document.getElementById('fireworks-canvas');
     if(!canvas) return;
     const ctx = canvas.getContext('2d');
-    canvas.width = window.innerWidth; 
+    canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
-    
+
     let particles = [];
     function animate() {
         if(document.getElementById('modal').style.display === 'none') return; // 關閉視窗後停止渲染
-        
+
         ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        
+
         particles.forEach((p, i) => {
             p.x += Math.cos(p.angle) * p.speed;
             p.y += Math.sin(p.angle) * p.speed + 0.5; // 重力
             p.alpha -= 0.01;
-            
+
             ctx.globalAlpha = p.alpha;
             ctx.fillStyle = p.color;
             ctx.beginPath();
             ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
             ctx.fill();
-            
+
             if (p.alpha <= 0) particles.splice(i, 1);
         });
         requestAnimationFrame(animate);
@@ -414,11 +538,11 @@ window.onload = () => {
     handleAutoPlay();
 
     // 4. 事件綁定
-    document.getElementById('city-select').onchange = (e) => { 
-        selectedCity = e.target.value; refreshUI(true); updateChart(); 
+    document.getElementById('city-select').onchange = (e) => {
+        selectedCity = e.target.value; applyFilters(true); updateChart();
     };
-    document.getElementById('quality-select').onchange = (e) => { 
-        selectedQuality = e.target.value; refreshUI(true); 
+    document.getElementById('quality-select').onchange = (e) => {
+        selectedQuality = e.target.value; applyFilters(true);
     };
     // 修改後的定位邏輯 (整合至 v3.2.0)
     document.getElementById('locate-btn').onclick = function() {
@@ -437,7 +561,7 @@ window.onload = () => {
 
             // 清除舊標記並新增科技標記
             if (window.userMarker) map.removeLayer(window.userMarker);
-            
+
             const techIcon = L.divIcon({
                 className: 'tech-radar-marker',
                 html: '<div class="radar-center"></div><div class="radar-ring"></div>',
