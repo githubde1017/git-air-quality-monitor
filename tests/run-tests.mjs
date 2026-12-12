@@ -364,6 +364,18 @@ try {
         check(`節氣演算法 vs 氣象署 2026、2027：日期 ${dateOk}/48 全對`, dateOk === 48 && main.length === 48, cmp.filter(x => !x.dateOk).map(x => x.y + x.name).join(','));
         check(`節氣演算法 vs 氣象署 (含 2028 年初 4 筆)：時刻誤差 ≤ 1 分鐘 (最大 ${maxErr.toFixed(2)} 分)`, maxErr <= 1 && cmp.every(x => x.dateOk), `max=${maxErr.toFixed(3)} min`);
 
+        // 農曆：中央氣象署 2026、2027 日曆資料表的每月初一 (25 個) 都要顯示「X月1日」，前一天為 29 或 30 日
+        const starts = { 2026: ['1-19', '2-17', '3-19', '4-17', '5-17', '6-15', '7-14', '8-13', '9-11', '10-10', '11-9', '12-9'],
+                         2027: ['1-8', '2-6', '3-8', '4-7', '5-6', '6-5', '7-4', '8-2', '9-1', '9-30', '10-29', '11-28', '12-28'] };
+        const lunarBad = await page.evaluate(`(() => { const s = ${JSON.stringify(starts)}; const bad = [];
+            for (const [y, list] of Object.entries(s)) for (const md of list) { const [m, d] = md.split('-').map(Number);
+                const ms = twMidnight(+y, m, d) + 12 * 3600000; const a = formatLunar(new Date(ms)), b = formatLunar(new Date(ms - 86400000));
+                if (!/月1日$/.test(a) || !/(29|30)日$/.test(b)) bad.push(y + '-' + md + ':' + b + '→' + a); }
+            const extra = [formatLunar(new Date(Date.parse('2027-02-20T12:00:00+08:00'))), formatLunar(new Date(Date.parse('2027-03-07T12:00:00+08:00')))];
+            if (extra[0] !== '正月15日' || extra[1] !== '正月30日') bad.push('extra:' + extra.join(','));
+            return bad; })()`);
+        check('農曆與氣象署一致：2026、2027 共 25 個月初一，含 2027 正月校正 (元宵 2/20、正月三十 3/7)', lunarBad.length === 0, lunarBad.join('; '));
+
         noErrors(page, '時鐘');
         await page.close();
 

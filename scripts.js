@@ -53,11 +53,24 @@ function twMidnight(year, month, day) {
     return Date.UTC(year, month - 1, day) - TW_OFFSET_MS;
 }
 
+// 瀏覽器 (ICU) 農曆與中央氣象署日曆資料表不一致的月份，依氣象署校正：
+// 2027 年正月初一氣象署為 2/6 (朔 2/6 23:56)，ICU 算成 2/7，整個正月差一天
+const LUNAR_OVERRIDES = [{ start: [2027, 2, 6], days: 30, month: '正月' }];
+
+function formatLunar(date) {
+    const ms = date.getTime();
+    for (const o of LUNAR_OVERRIDES) {
+        const n = Math.floor((ms - twMidnight(...o.start)) / 86400000);
+        if (n >= 0 && n < o.days) return `${o.month}${n + 1}日`;
+    }
+    return LUNAR_FMT.format(date);
+}
+
 function getSpecialDateInfo(date) {
     const { year, month, day } = twParts(date.getTime());
     const key = `${month}-${day}`;
     const cal = HOLIDAYS[year];
-    const lunar = LUNAR_FMT.format(date);
+    const lunar = formatLunar(date);
     // 節氣以天文演算法計算 (solar-terms.js)，任何年份都有；放假日只在有官方資料的年份顯示
     const term = typeof SolarTerms === 'object' ? SolarTerms.mapForYear(year)[key] : undefined;
     const special = (cal && cal[key]) || term;
