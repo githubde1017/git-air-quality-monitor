@@ -23,6 +23,8 @@
 * 每個測站同時讀取觀測值與觀測時間（`phenomenonTime`）。
 * 觀測時間超過 `STALE_THRESHOLD_MS`（預設 2 小時）、無觀測或數值異常者，一律歸入灰色「異常／離線／過期」。良好／普通／不良／危害的門檻（35／75／150）不變。
 * 狀態列顯示資料最新時間（台灣時間）；若整批資料都已過期，地圖上方會出現醒目但不擋操作的警示。
+* 頁面長時間開著時，每分鐘依目前時間重算一次等級，資料過了門檻會自動轉為「異常」。
+* 資料源少數測站經緯度順序顛倒（緯度 > 90）時自動對調；明顯錯誤的座標（如 [0,0]）仍會畫出，但運鏡只取台灣及離島範圍。
 
 ### 3. 科技感定位特效
 
@@ -67,9 +69,13 @@
 
 ### 執行測試
 
+前置條件：Node 22 以上（使用內建 WebSocket）與本機 Microsoft Edge（預設路徑找不到時設定環境變數 `EDGE_PATH`）。不需安裝任何套件；第一次執行會從 CDN 下載 Leaflet／Chart.js 到 `tests/.cache/`（已排除於版控），並以 `index.html` 的 SRI 比對。
+
 ```
-node tests/run-tests.mjs        # 功能測試（假 API 資料、時鐘模擬）
-node tests/real-api.mjs         # 真實 API 完整載入＋截圖
+node tests/run-tests.mjs                                   # 功能測試（假 API 資料、時鐘模擬）
+node tests/real-api.mjs [YYYYMMDD]                         # 真實 API 完整載入，截圖寫入 02_data/
+node tests/record-api.mjs <資料夾>                          # 錄製真實 API 全部分頁
+node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
 ```
 
 ---

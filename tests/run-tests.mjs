@@ -129,6 +129,80 @@ try {
         await page.close();
     }
 
+    // ---------- 2b. 分頁增量、既有功能回歸、過期重算、縣市消失、座標錯誤、同步失敗 ----------
+    {
+        const pages = JSON.parse(JSON.stringify(MIXED));
+        const page = await openPage(pages, { delay: 1200 });
+        await page.waitFor(`stations.size === 4`, { timeout: 10000, interval: 50 });
+        const p1 = await page.evaluate(`[...stations.values()].filter(r => r.onMap).map(r => L.stamp(r.marker))`);
+        await page.waitFor(DONE, { timeout: 20000 });
+        const p2 = await page.evaluate(`({ stamps: [1,2,3,4].map(id => stations.get(id).onMap ? L.stamp(stations.get(id).marker) : null), layers: markersLayer.getLayers().length })`);
+        check('分頁增量：第 1 頁的 marker 在第 2 頁後仍是同一批 (未清空重建)', p1.length === 4 && JSON.stringify(p1) === JSON.stringify(p2.stamps) && p2.layers === 8, JSON.stringify({ p1, p2 }));
+
+        // 清單卡片點擊 → 飛到 zoom 15 並開彈窗
+        await page.evaluate(`document.querySelector('#station-info-list .station-card').click(); true`);
+        try { await page.waitFor(`map.getZoom() === 15`, { timeout: 8000 }); } catch { /* 交給下方斷言 */ }
+        const cardClick = await page.evaluate(`({ zoom: map.getZoom(), popup: document.querySelector('.leaflet-popup-content')?.textContent || '' })`);
+        check('清單卡片點擊：飛到該站 (zoom 15) 並開啟彈窗', cardClick.zoom === 15 && cardClick.popup.includes('A 良好'), JSON.stringify(cardClick));
+
+        // 圖表點擊長條／空白
+        await page.evaluate(`document.getElementById('show-chart-btn').click(); true`);
+        const chartClick = await page.evaluate(`(() => { const c = Chart.getChart('station-chart'); c.options.onClick(null, [{ index: 3 }]);
+            const a = { sel: document.getElementById('quality-select').value, n: markersLayer.getLayers().length };
+            c.options.onClick(null, []); const b = { sel: document.getElementById('quality-select').value, n: markersLayer.getLayers().length };
+            return { a, b }; })()`);
+        check('圖表點擊長條篩選、點空白重置', chartClick.a.sel === '危害' && chartClick.a.n === 1 && chartClick.b.sel === '所有' && chartClick.b.n === 8, JSON.stringify(chartClick));
+
+        // 輪播切換
+        const play = await page.evaluate(`(async () => { document.getElementById('auto-play-check').checked = true; currentPlayIdx = -1;
+            const end = performance.now() + 6000;
+            while (!document.getElementById('play-status').textContent.includes('巡檢中') && performance.now() < end) await new Promise(r => setTimeout(r, 20));
+            const r ={ status: document.getElementById('play-status').textContent, sel: document.getElementById('quality-select').value, n: markersLayer.getLayers().length };
+            document.getElementById('auto-play-check').checked = false; return r; })()`);
+        check('自動輪播切換到「良好」並篩選地圖', play.status.includes('良好') && play.sel === '良好' && play.n === 2, JSON.stringify(play));
+
+        // 過期重算：時間往後 2 小時，原本新鮮的資料變過期
+        const re = await page.evaluate(`(() => { __setNow(${NOW} + 2 * 3600 * 1000); recheckStaleness();
+            return { all: [...stations.values()].every(r => r.level === '異常'), banner: getComputedStyle(document.getElementById('stale-banner')).display }; })()`);
+        check('頁面開著超過門檻：定期重算後全部歸「異常」並出現警示', re.all && re.banner === 'block', JSON.stringify(re));
+        await page.evaluate(`__setNow(${NOW}); recheckStaleness(); true`);
+
+        // 縣市消失：選桃園市後重新同步，資料中已無桃園市
+        await page.evaluate(`(() => { const s = document.getElementById('quality-select'); s.value = '所有'; s.dispatchEvent(new Event('change'));
+            const c = document.getElementById('city-select'); c.value = '桃園市'; c.dispatchEvent(new Event('change')); })()`);
+        pages[1].json.value = pages[1].json.value.filter(i => i['@iot.id'] !== 5);
+        await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
+        await new Promise(r => setTimeout(r, 300));
+        await page.waitFor(DONE, { timeout: 20000 });
+        const gone = await page.evaluate(`({ sel: document.getElementById('city-select').value, city: selectedCity, n: markersLayer.getLayers().length, size: stations.size,
+            hasOpt: [...document.getElementById('city-select').options].some(o => o.value === '桃園市') })`);
+        check('選中的縣市在重新同步後消失：下拉與篩選一致退回「所有」', gone.sel === '所有' && gone.city === '所有' && gone.n === 7 && gone.size === 7 && !gone.hasOpt, JSON.stringify(gone));
+        noErrors(page, '回歸情境');
+        await page.close();
+    }
+    {
+        const bad = [{ skip: 0, json: { value: [
+            item(1, '台北', '台北市', 10, FRESH, [121.5, 25.05]), item(2, '高雄', '高雄市', 20, FRESH, [120.3, 22.6]),
+            item(3, '座標錯誤', '未知', 15, FRESH, [0, 0])
+        ] } }];
+        const page = await openPage(bad);
+        await page.waitFor(DONE);
+        await page.evaluate(`applyFilters(true); true`);
+        await new Promise(r => setTimeout(r, 2200));
+        const v = await page.evaluate(`({ zoom: map.getZoom(), c: map.getCenter(), drawn: stations.get(3).onMap })`);
+        check('座標錯誤 ([0,0]) 的測站仍會畫出，但運鏡不會縮到全世界', v.zoom >= 7 && v.c.lat > 21 && v.c.lat < 26.5 && v.drawn, JSON.stringify(v));
+        noErrors(page, '座標錯誤');
+        await page.close();
+    }
+    {
+        const fail = [{ skip: 0, json: { value: [item(1, '甲', '台北市', 10, STALE)], '@iot.nextLink': `${API}?$skip=999` } }];
+        const page = await openPage(fail);
+        await page.waitFor(`syncPromise === null && /同步中斷/.test(document.getElementById('station-status-summary').textContent)`);
+        const v = await page.evaluate(`({ fresh: document.getElementById('data-freshness').textContent, banner: getComputedStyle(document.getElementById('stale-banner')).display })`);
+        check('同步中途失敗：仍顯示已取得資料的最新時間與過期警示', v.fresh.includes('2026/12/12 13:00') && v.banner === 'block', JSON.stringify(v));
+        await page.close();
+    }
+
     // ---------- 3. 整批過期警示 ----------
     {
         const page = await openPage(ALL_STALE);

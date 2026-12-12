@@ -163,6 +163,7 @@ async function runSync() {
     } catch (e) {
         addLog(`❌ 同步中斷: ${e.message}`);
         console.error(e);
+        updateFreshness();   // 中途失敗也更新已取得資料的最新時間與警示
     }
 }
 
@@ -182,9 +183,13 @@ function readItem(item, now) {
         time: getObsTime(item),
         level: classifyItem(item, now),
         lat, lng,
-        hasCoord: Number.isFinite(lat) && Number.isFinite(lng)
+        hasCoord: Number.isFinite(lat) && Number.isFinite(lng),
+        inArea: lat >= TW_AREA.minLat && lat <= TW_AREA.maxLat && lng >= TW_AREA.minLng && lng <= TW_AREA.maxLng
     };
 }
+
+// 運鏡範圍只採台灣及離島附近的點；資料源少數座標錯誤 (如 [0,0]) 仍照畫，但不拉著運鏡縮到全世界
+const TW_AREA = { minLat: 20, maxLat: 27, minLng: 116, maxLng: 123 };
 
 function ingestPage(items, gen) {
     const now = Date.now();
@@ -325,12 +330,13 @@ function rebuildList() {
 
 // 篩選條件改變 (下拉、圖表點擊、輪播)：重用既有 marker，只增減差異
 function applyFilters(flyTo = true) {
-    const points = [];
+    const points = [], outside = [];
     for (const rec of stations.values()) {
         syncMarker(rec);
-        if (rec.onMap) points.push([rec.lat, rec.lng]);
+        if (rec.onMap) (rec.inArea ? points : outside).push([rec.lat, rec.lng]);
     }
     rebuildList();
+    if (points.length === 0) points.push(...outside);
 
     // 視角運鏡
     if (flyTo && points.length > 0) {
@@ -440,11 +446,31 @@ function isStale(obsTime, now = Date.now()) {
 
 // 等級判定：數值門檻沿用 getLevel；無觀測、負值或過期一律歸「異常」
 function classifyItem(item, now = Date.now()) {
-    const raw = item?.Observations?.[0]?.result;
+    return levelOf(item?.Observations?.[0]?.result, getObsTime(item), now);
+}
+
+function levelOf(raw, obsTime, now = Date.now()) {
     const val = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
     if (!Number.isFinite(val)) return '異常';
-    if (isStale(getObsTime(item), now)) return '異常';
+    if (isStale(obsTime, now)) return '異常';
     return getLevel(val);
+}
+
+// 頁面長時間開著時，資料會隨時間變過期：定期重算等級 (不重新抓取)
+const STALE_RECHECK_MS = 60 * 1000;
+function recheckStaleness() {
+    if (syncPromise || stations.size === 0) return;
+    const now = Date.now();
+    let changed = 0;
+    for (const rec of stations.values()) {
+        const lv = levelOf(rec.val, rec.time, now);
+        if (lv !== rec.level) { rec.level = lv; changed++; }
+    }
+    updateFreshness();
+    if (changed > 0) {
+        applyFilters(false);
+        updateChart();
+    }
 }
 
 function formatTW(ms) {
@@ -502,6 +528,11 @@ function updateCityDropdown(rebuild = false) {
         existing.add(c);
     }
     s.value = existing.has(currentVal) ? currentVal : '所有'; // 保持用戶原本的選擇
+    // 選中的縣市已不在資料中：篩選一併退回「所有」，避免畫面與篩選狀態不一致
+    if (selectedCity !== '所有' && !existing.has(selectedCity)) {
+        selectedCity = '所有';
+        applyFilters(false);
+    }
 }
 
 function closeStartModal() {
@@ -589,8 +620,9 @@ window.onload = () => {
     // 2. 異步：開始抓資料 (不會卡住畫面)
     fetchData();
 
-    // 3. 邏輯：啟動輪播監聽
+    // 3. 邏輯：啟動輪播監聽與過期重算
     handleAutoPlay();
+    setInterval(recheckStaleness, STALE_RECHECK_MS);
 
     // 4. 事件綁定
     document.getElementById('city-select').onchange = (e) => {
