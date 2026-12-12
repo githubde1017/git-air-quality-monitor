@@ -183,5 +183,9 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    main().catch(e => { console.error(`錯誤：${e.message}`); process.exit(2); });
+    main().catch(e => {
+        const net = e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed/i.test(e.message);
+        console.error(`錯誤：${e.message}${net ? '（連線逾時或失敗；可手動下載 CSV 後改用 --csv）' : ''}`);
+        process.exit(2);
+    });
 }

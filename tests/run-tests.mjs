@@ -232,7 +232,7 @@ try {
         await page.waitFor(DONE);
         count = 0;
         const label0 = await page.evaluate(`document.getElementById('next-sync').textContent`);
-        check('狀態列顯示下次自動更新時間 (台灣時間，10 分鐘後)', /下次自動更新：16:1\d/.test(label0), label0);
+        check('狀態列顯示下次自動更新時間 (台灣時間，10 分鐘後)', /下次自動更新：16:1\d（台灣時間/.test(label0), label0);
         const t1 = await page.evaluate(`(() => { __setNow(${NOW} + 9 * 60000); return autoSyncTick(); })()`);
         check('未到 10 分鐘不會自動同步', t1 === false && count === 0, `tick=${t1}, requests=${count}`);
         const t2 = await page.evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
