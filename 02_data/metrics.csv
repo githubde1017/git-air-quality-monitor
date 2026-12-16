@@ -48,3 +48,8 @@ date,commit,metric,value,command
 2026-12-15,076074f,real_api_load_ms_mobile,44953,node tests/real-api.mjs 20261215
 2026-12-15,-,colife_sta_latest_obs,2026-12-09T21:34:42Z,node scratchpad/sta_check.mjs sta.colife.org.tw
 2026-12-15,-,colife_sta_fresh_24h,0,node scratchpad/sta_check.mjs sta.colife.org.tw
+2026-12-16,fcb56a9+,functional_tests_passed,103/103,node tests/run-tests.mjs
+2026-12-16,fcb56a9+,moenv_real_stations,84,node tools/fetch-moenv.mjs --out out/moenv-stations.json --save-raw out/moenv-raw.json
+2026-12-16,fcb56a9+,real_api_national_markers,84,AQ_NATIONAL_FILE=out/moenv-stations.json node tests/real-api.mjs 20261216
+2026-12-16,fcb56a9+,real_api_load_ms_desktop,45753,AQ_NATIONAL_FILE=out/moenv-stations.json node tests/real-api.mjs 20261216
+2026-12-16,fcb56a9+,real_api_load_ms_mobile,44944,AQ_NATIONAL_FILE=out/moenv-stations.json node tests/real-api.mjs 20261216

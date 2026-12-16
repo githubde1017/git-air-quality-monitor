@@ -128,6 +128,14 @@ try {
             check('fetch-moenv：台灣時間轉 UTC、空字串 PM2.5 為 null、大寫欄位名也讀得到',
                 byId['13']?.time === '2026-12-12T07:00:00.000Z' && byId['58']?.pm25 === null && byId['47']?.pm25 === 80 && byId['47']?.time === '2026-12-12T07:00:00.000Z' && byId['47']?.name === '臺南',
                 JSON.stringify([byId['13'], byId['58'], byId['47']]));
+            // 2026-12-16 真實 API 回應 (最外層直接是陣列，84 站)：預設門檻下要全部解析
+            const outR = path.join(tmp, 'real.json');
+            const rr = await run(['--input', 'tests/fixtures/moenv-aqx_p_432-real-20261216.json', '--out', outR]);
+            const real = rr.code === 0 ? JSON.parse(await readFile(outR, 'utf8')) : null;
+            const keelung = real?.stations.find(s => s.id === '1');
+            check('fetch-moenv：真實回應 (2026-12-16) 84 站全部解析、PM2.5 皆有值、時間與座標正確',
+                real?.count === 84 && real.stations.every(s => s.pm25 !== null) && real.latest === '2026-12-16T12:00:00.000Z' && keelung?.name === '基隆' && keelung.pm25 === 6 && keelung.lat === 25.129168,
+                rr.out.trim());
             const outB = path.join(tmp, 'b.json');
             const r2 = await run(['--input', fx, '--out', outB]);
             check('fetch-moenv：有效站數少於門檻 (預設 50) 時 exit 1 且不寫檔', r2.code === 1 && !existsSync(outB) && r2.out.includes('少於 50'), r2.out.trim());

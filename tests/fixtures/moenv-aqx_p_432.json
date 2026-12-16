@@ -1,6 +1,6 @@
 {
  "fields": [{"id": "sitename"}, {"id": "county"}, {"id": "aqi"}, {"id": "pollutant"}, {"id": "status"}, {"id": "pm2.5"}, {"id": "publishtime"}, {"id": "longitude"}, {"id": "latitude"}, {"id": "siteid"}],
- "_comment": "測試用：依環境部 aqx_p_432 公開文件常見欄位手寫，尚未與真實 API 回應比對",
+ "_comment": "測試用邊界案例 (缺值、大寫欄位、XSS、無座標)；欄位名稱已與 2026-12-16 真實回應 (moenv-aqx_p_432-real-20261216.json) 比對一致",
  "records": [
   {"sitename": "古亭", "county": "臺北市", "aqi": "42", "pollutant": "", "status": "良好", "pm2.5": "12", "publishtime": "2026/12/12 15:00:00", "longitude": "121.529583", "latitude": "25.020608", "siteid": "13"},
   {"sitename": "板橋", "county": "新北市", "aqi": "78", "pollutant": "細懸浮微粒", "status": "普通", "pm2.5": "40", "publishtime": "2026/12/12 15:00:00", "longitude": "121.458667", "latitude": "25.012972", "siteid": "6"},
