@@ -42,3 +42,9 @@ date,commit,metric,value,command
 2026-12-13,a1f4a64,real_api_load_ms_mobile,42343,node tests/real-api.mjs 20261213
 2026-12-13,a1f4a64,real_api_stations,10983,node tests/real-api.mjs 20261213
 2026-12-13,02d406d,functional_tests_passed,76/76,node tests/run-tests.mjs
+2026-12-15,076074f,functional_tests_passed,102/102,node tests/run-tests.mjs
+2026-12-15,076074f,real_api_stations,10983,node tests/real-api.mjs 20261215
+2026-12-15,076074f,real_api_load_ms_desktop,45382,node tests/real-api.mjs 20261215
+2026-12-15,076074f,real_api_load_ms_mobile,44953,node tests/real-api.mjs 20261215
+2026-12-15,-,colife_sta_latest_obs,2026-12-09T21:34:42Z,node scratchpad/sta_check.mjs sta.colife.org.tw
+2026-12-15,-,colife_sta_fresh_24h,0,node scratchpad/sta_check.mjs sta.colife.org.tw
