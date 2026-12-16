@@ -118,6 +118,15 @@ if (isMain) {
     } catch (e) {
         fail(`取得資料失敗：${e.message}`);
     }
+    // 核對欄位用：存一份原始回應，先去掉可能帶 key 的 __extras／_links，並把任何 key 字串換成 ***
+    const rawOut = arg('--save-raw');
+    if (rawOut) {
+        const copy = Array.isArray(raw) ? raw : { ...raw };
+        if (!Array.isArray(copy)) { delete copy.__extras; delete copy._links; }
+        await mkdir(path.dirname(path.resolve(rawOut)), { recursive: true });
+        await writeFile(rawOut, redact(JSON.stringify(copy, null, 1)));
+        console.log(`📝 原始回應（已遮蔽 key）寫入 ${rawOut}`);
+    }
     let result;
     try { result = normalize(raw); } catch (e) { fail(e.message); }
     if (result.stations.length < min) fail(`有效測站只有 ${result.stations.length} 站（原始 ${result.total} 筆），少於 ${min}，不寫檔`);
