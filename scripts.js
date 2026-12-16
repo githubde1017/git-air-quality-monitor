@@ -105,7 +105,14 @@ function updateClocks() {
 const API_URL = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams?$top=1000&$expand=Thing($select=name,properties),Thing/Locations($select=location/coordinates),Observations($orderby=phenomenonTime%20desc;$top=1;$select=result,phenomenonTime)&$filter=name%20eq%20%27PM2.5%27';
 
 // 環境部國家測站 (aqx_p_432)：由 GitHub Actions 每小時帶 API key 抓取，發布到 moenv-data 分支；網頁只讀公開 JSON，不接觸 key
-const NATIONAL_URL = 'https://raw.githubusercontent.com/githubde1017/git-air-quality-monitor/moenv-data/moenv-stations.json';
+// 部署在 GitHub Pages (<帳號>.github.io/<repo>/) 時依網址推出 repo，改名或 fork 都不用改程式；本機或其他網域用預設 repo
+const NATIONAL_REPO_DEFAULT = 'githubde1017/airq';
+function nationalRepo(loc = window.location) {
+    const m = /^([a-z0-9-]+)\.github\.io$/i.exec(loc.hostname);
+    const seg = loc.pathname.split('/').filter(Boolean)[0];
+    return m && seg && !/\.html?$/i.test(seg) ? `${m[1]}/${seg}` : NATIONAL_REPO_DEFAULT;
+}
+const NATIONAL_URL = `https://raw.githubusercontent.com/${nationalRepo()}/moenv-data/moenv-stations.json`;
 // 國家測站每小時發布，再加上排程與 CDN 快取延遲，門檻放寬為 3 小時
 const NATIONAL_STALE_MS = 3 * 60 * 60 * 1000;
 

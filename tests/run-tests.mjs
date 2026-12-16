@@ -397,6 +397,15 @@ try {
                 cards: [...document.querySelectorAll('.station-card')].some(c => c.textContent.includes('古亭')),
                 chart: (() => { document.getElementById('show-chart-btn').click(); return Chart.getChart('station-chart').data.datasets[0].data.reduce((a, b) => a + b, 0); })() })`);
             check('國家測站：畫出 5 個黑框大圓，等級依 PM2.5 判定 (缺值為異常)', v.layers === 5 && JSON.stringify(v.levels) === JSON.stringify(NAT_EXPECTED), JSON.stringify(v.levels));
+            const repos = await page.evaluate(`[
+                nationalRepo({ hostname: 'githubde1017.github.io', pathname: '/airq/' }),
+                nationalRepo({ hostname: 'githubde1017.github.io', pathname: '/airq/index.html' }),
+                nationalRepo({ hostname: 'someone.github.io', pathname: '/my-fork/' }),
+                nationalRepo({ hostname: 'githubde1017.github.io', pathname: '/index.html' }),
+                nationalRepo({ hostname: '127.0.0.1', pathname: '/' }),
+                nationalRepo({ hostname: 'airq.example.tw', pathname: '/' })]`);
+            check('國家測站資料網址依 GitHub Pages 網址推出 repo (改名、fork 免改程式)，其他網域用預設',
+                JSON.stringify(repos) === JSON.stringify(['githubde1017/airq', 'githubde1017/airq', 'someone/my-fork', 'githubde1017/airq', 'githubde1017/airq', 'githubde1017/airq']), JSON.stringify(repos));
             check('國家測站：狀態列顯示站數與發布時間 (台灣時間)', v.info === '環境部國家測站：5 站，發布時間 2026/12/12 15:30', v.info);
             check('國家測站不混入微型感測器的測站數、縣市下拉、清單與統計圖', v.iot === 8 && v.iotMarkers === 8 && !v.cities.includes('花蓮縣') && !v.cities.includes('臺南市') && !v.cards && v.chart === 8, JSON.stringify(v));
 
