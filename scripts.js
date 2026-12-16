@@ -85,9 +85,10 @@ function updateClocks() {
     document.getElementById('side-time').innerText = CLOCK_FMT.format(now);
     document.getElementById('lunar-info').innerText = `農曆 ${info.lunar} | ${info.text}`;
 
-    // 更新開場文字 (若視窗還在)
+    // 更新開場文字 (若視窗還在；跨年倒數期間由 renderNewYear 接手)
     const greetingEl = document.getElementById('dynamic-greeting');
-    if(greetingEl) greetingEl.innerText = info.text;
+    if (greetingEl && !newYear.active) greetingEl.innerText = info.text;
+    checkNewYear(now.getTime());
 
     // 倒數計時：永遠指向下一個元旦 (台灣時間 00:00)
     const nextYear = info.year + 1;
@@ -738,8 +739,105 @@ function updateCityDropdown(rebuild = false) {
 }
 
 function closeStartModal() {
+    if (newYear.active) {
+        newYear.dismissed = newYear.year;   // 使用者關掉跨年畫面：今年不再自動開啟
+        stopNewYearTimer();
+        newYear.active = false;
+        restoreModalText();
+    } else {
+        // 元旦 00:00 之後才關掉開場視窗：開場畫面已顯示元旦與煙火，不再跳出第二次慶祝
+        const win = newYearWindow(Date.now());
+        if (win && Date.now() >= win.target) newYear.dismissed = win.year;
+    }
     document.getElementById('modal').style.display = 'none';
     stopFireworks();
+}
+
+// --- 跨年倒數與煙火 (台灣時間) ---
+// 已進入地圖時，元旦前 10 秒全螢幕大倒數，00:00 放煙火並顯示新年快樂，3 分鐘後自動回到地圖。
+// 開場視窗還開著時不另外啟動 (開場畫面本身已有煙火與元旦文字)；使用者關掉後當年不再開啟。
+const NY_COUNTDOWN_MS = 10 * 1000;
+const NY_CELEBRATE_MS = 3 * 60 * 1000;
+const NY_TICK_MS = 200;   // 倒數期間較密的更新，避免秒數跳號
+const newYear = { active: false, target: null, year: null, fired: false, dismissed: null, timer: null };
+const MODAL_TEXT = { brand: null, close: null };   // 第一次跨年時從 index.html 讀取原文字，結束後還原
+
+// 回傳目前落在倒數或慶祝區間內的元旦 (UTC 毫秒)，否則 null
+function newYearWindow(nowMs) {
+    const { year } = twParts(nowMs);
+    for (const y of [year, year + 1]) {
+        const t = twMidnight(y, 1, 1);
+        if (nowMs >= t - NY_COUNTDOWN_MS && nowMs < t + NY_CELEBRATE_MS) return { target: t, year: y };
+    }
+    return null;
+}
+
+function checkNewYear(nowMs) {
+    const win = newYearWindow(nowMs);
+    if (!win) {
+        if (newYear.active) endNewYear();
+        return;
+    }
+    if (!newYear.active) {
+        if (newYear.dismissed === win.year || isModalOpen()) return;
+        startNewYear(win);
+    }
+    renderNewYear(nowMs);
+}
+
+function startNewYear(win) {
+    Object.assign(newYear, { active: true, target: win.target, year: win.year, fired: false });
+    const modal = document.getElementById('modal');
+    if (MODAL_TEXT.brand === null) {
+        MODAL_TEXT.brand = modal.querySelector('.brand-text').textContent;
+        MODAL_TEXT.close = modal.querySelector('.close-btn').textContent;
+    }
+    // 清掉開場煙火停止時留在 canvas 上的最後一格
+    const canvas = document.getElementById('fireworks-canvas');
+    if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    modal.classList.add('new-year');
+    modal.style.display = 'flex';
+    document.querySelector('#modal .close-btn').textContent = '回到地圖 ×';
+    stopNewYearTimer();
+    newYear.timer = setInterval(() => checkNewYear(Date.now()), NY_TICK_MS);
+}
+
+function renderNewYear(nowMs) {
+    const remaining = newYear.target - nowMs;
+    const brand = document.querySelector('#modal .brand-text');
+    const greet = document.getElementById('dynamic-greeting');
+    if (remaining > 0) {
+        brand.textContent = `跨年倒數 ${newYear.year}`;
+        greet.textContent = String(Math.ceil(remaining / 1000));
+        return;
+    }
+    brand.textContent = MODAL_TEXT.brand;
+    greet.textContent = `${newYear.year} 新年快樂`;
+    document.getElementById('modal').classList.add('celebrate');
+    if (!newYear.fired) {
+        newYear.fired = true;
+        initFireworks();
+    }
+}
+
+function endNewYear() {
+    stopNewYearTimer();
+    newYear.active = false;
+    restoreModalText();
+    document.getElementById('modal').style.display = 'none';
+    stopFireworks();
+}
+
+function stopNewYearTimer() {
+    if (newYear.timer !== null) { clearInterval(newYear.timer); newYear.timer = null; }
+}
+
+function restoreModalText() {
+    const modal = document.getElementById('modal');
+    modal.classList.remove('new-year', 'celebrate');
+    if (MODAL_TEXT.brand === null) return;
+    modal.querySelector('.brand-text').textContent = MODAL_TEXT.brand;
+    modal.querySelector('.close-btn').textContent = MODAL_TEXT.close;
 }
 
 // 煙火特效：關閉開場視窗後停止發射計時器與動畫

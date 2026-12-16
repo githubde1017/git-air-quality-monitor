@@ -18,7 +18,9 @@ body { margin: 0; display: flex; height: 100vh; font-family: "Microsoft JhengHei
 .wish-text { font-size: 48px; font-weight: bold; color: gold; text-shadow: 0 0 20px rgba(255, 215, 0, 0.8); animation: pulse 2s infinite; }
 .close-btn { position: absolute; top: 50px; right: 50px; z-index: 20; padding: 10px 25px; background: transparent; border: 2px solid #fff; color: #fff; font-size: 16px; border-radius: 50px; cursor: pointer; transition: 0.3s; pointer-events: auto; }
 .close-btn:hover { background: #fff; color: #000; }
-
+/* 跨年倒數：數字放大，窄螢幕自動縮小 */
+.modal-overlay.new-year .wish-text { font-size: clamp(60px, min(40vw, 45vh), 200px); text-align: center; padding: 0 12px; }
+.modal-overlay.new-year.celebrate .wish-text { font-size: clamp(30px, min(9vw, 20vh), 96px); white-space: nowrap; }
 @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
 
 /* 控制面板元件 */

@@ -605,6 +605,85 @@ try {
         check('台灣時區基準：4/5 00:30 為清明節、12/31 23:59 倒數 2027', base.out[2].includes('清明節') && base.out[0].startsWith('23:59:3') && base.out[0].includes('距離 2027'), base.out.join(' || '));
     }
 
+    // ---------- 6b. 跨年倒數與煙火 (時鐘模擬) ----------
+    {
+        const page = await openPage(MIXED);   // 已關閉開場視窗、進入地圖
+        const at = async iso => page.evaluate(`(() => { __setNow(Date.parse(${JSON.stringify(iso)})); updateClocks();
+            const m = document.getElementById('modal');
+            return { show: m.style.display !== 'none', cls: m.classList.contains('new-year'), brand: m.querySelector('.brand-text').textContent,
+                     greet: document.getElementById('dynamic-greeting').textContent, close: m.querySelector('.close-btn').textContent,
+                     fw: fireworks.timer !== null && fireworks.rafId !== null, tick: newYear.timer !== null }; })()`);
+        const seq = [];
+        for (const iso of ['2026-12-31T23:59:49.500+08:00', '2026-12-31T23:59:50+08:00', '2026-12-31T23:59:55.200+08:00', '2026-12-31T23:59:59.900+08:00']) seq.push(await at(iso));
+        check('跨年前 10 秒才出現全螢幕倒數 (10…1)，倒數時尚未放煙火',
+            !seq[0].show && seq[1].show && seq[1].cls && seq[1].greet === '10' && seq[1].brand === '跨年倒數 2027' && seq[2].greet === '5' && seq[3].greet === '1' && !seq[3].fw && seq[3].tick && seq[1].close === '回到地圖 ×',
+            JSON.stringify(seq.map(s => [s.show, s.greet, s.fw])));
+        const zero = await at('2027-01-01T00:00:00+08:00');
+        await new Promise(r => setTimeout(r, 800));
+        const n = await page.evaluate(`fireworks.particles.length`);
+        check('00:00 顯示「2027 新年快樂」並開始放煙火', zero.show && zero.greet === '2027 新年快樂' && zero.fw && n > 0, JSON.stringify({ ...zero, particles: n }));
+        const end = await at('2027-01-01T00:03:00.500+08:00');
+        check('慶祝 3 分鐘後自動回到地圖、煙火與計時器停止、文字還原', !end.show && !end.cls && !end.fw && !end.tick && end.brand === 'TWIoT PM2.5' && end.close === '進入監控系統 ×', JSON.stringify(end));
+
+        // 使用者在倒數中關掉：當年不再開啟
+        await at('2027-12-31T23:59:52+08:00');
+        await page.evaluate(`document.querySelector('.close-btn').click(); true`);
+        const after = [await at('2027-12-31T23:59:58+08:00'), await at('2028-01-01T00:00:01+08:00')];
+        check('倒數中按「回到地圖」：當次不再開啟，也不放煙火', after.every(a => !a.show && !a.fw && !a.tick), JSON.stringify(after));
+        // 隔年仍會正常倒數
+        const next = await at('2028-12-31T23:59:55+08:00');
+        check('隔年 (2028→2029) 照常倒數', next.show && next.brand === '跨年倒數 2029' && next.greet === '5', JSON.stringify(next));
+        await at('2029-01-01T00:10:00+08:00');
+
+        // 平常日不會出現
+        const normal = await at('2026-12-16T21:00:00+08:00');
+        check('非跨年時段不顯示倒數畫面', !normal.show && !normal.tick, JSON.stringify(normal));
+        noErrors(page, '跨年');
+        await page.close();
+
+        // 開場視窗還開著跨過午夜：不另外啟動，開場畫面顯示元旦
+        const p2 = await openPage(MIXED, { closeModal: false });
+        const r = await p2.evaluate(`(() => { __setNow(Date.parse('2026-12-31T23:59:55+08:00')); updateClocks(); const a = newYear.active;
+            __setNow(Date.parse('2027-01-01T00:00:01+08:00')); updateClocks();
+            return { a, b: newYear.active, greet: document.getElementById('dynamic-greeting').textContent, brand: document.querySelector('.brand-text').textContent }; })()`);
+        check('開場視窗還開著時不啟動跨年倒數，維持開場畫面 (00:00 顯示元旦)', !r.a && !r.b && r.greet === '元旦（開國紀念日）' && r.brand === 'TWIoT PM2.5', JSON.stringify(r));
+        // 00:00 之後才關掉開場視窗：不會再跳出第二次慶祝；倒數中關掉開場視窗則照常進入倒數
+        const late = await p2.evaluate(`(() => { __setNow(Date.parse('2027-01-01T00:01:00+08:00')); updateClocks(); closeStartModal();
+            const r = []; for (const iso of ['2027-01-01T00:01:01+08:00', '2027-01-01T00:02:30+08:00']) { __setNow(Date.parse(iso)); updateClocks();
+                r.push({ show: document.getElementById('modal').style.display !== 'none', active: newYear.active }); }
+            return r; })()`);
+        check('00:00 後才進站並關掉開場視窗：不再跳出第二次慶祝', late.every(x => !x.show && !x.active), JSON.stringify(late));
+        // 回到倒數前：開場視窗重新打開後，在倒數階段關掉 → 進入倒數；開場煙火殘影會被清掉
+        const early = await p2.evaluate(`(() => { document.getElementById('modal').style.display = 'flex'; initFireworks();
+            __setNow(Date.parse('2027-12-31T23:59:30+08:00')); updateClocks();
+            const c = document.getElementById('fireworks-canvas'); const ctx = c.getContext('2d'); ctx.fillStyle = '#f00'; ctx.fillRect(0, 0, c.width, c.height);
+            closeStartModal(); __setNow(Date.parse('2027-12-31T23:59:55+08:00')); updateClocks();
+            const px = ctx.getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data;
+            return { active: newYear.active, greet: document.getElementById('dynamic-greeting').textContent, red: px[0], alpha: px[3] }; })()`);
+        check('倒數前關掉開場視窗：照常倒數，且 canvas 上的開場煙火殘影被清掉', early.active && early.greet === '5' && early.alpha === 0, JSON.stringify(early));
+        await p2.evaluate(`__setNow(Date.parse('2028-01-01T00:10:00+08:00')); updateClocks(); true`);
+
+        // 桌機與手機：倒數數字與「新年快樂」的字本身 (以 Range 量測，含放大動畫的 1.05 倍) 都在畫面內
+        await p2.evaluate(`closeStartModal(); true`);
+        const fit = [];
+        for (const [w, h, mobile] of [[1366, 768, false], [375, 812, true], [320, 640, true], [812, 300, true]]) {
+            await p2.setViewport(w, h, mobile);
+            await new Promise(r2 => setTimeout(r2, 300));
+            for (const iso of ['2027-12-31T23:59:51+08:00', '2028-01-01T00:00:00+08:00']) {
+                fit.push(await p2.evaluate(`(() => { __setNow(Date.parse(${JSON.stringify(iso)})); updateClocks();
+                    const el = document.getElementById('dynamic-greeting'); const rg = document.createRange(); rg.selectNodeContents(el);
+                    const rects = [...rg.getClientRects()]; const r = rg.getBoundingClientRect(); const grow = r.width * 0.025;
+                    const brand = document.querySelector('#modal .brand-text').getBoundingClientRect();
+                    return { w: innerWidth, h: innerHeight, text: el.textContent, lines: new Set(rects.map(x => Math.round(x.top))).size,
+                             ok: r.left - grow >= 0 && r.right + grow <= innerWidth && document.documentElement.scrollWidth <= innerWidth
+                                 && brand.top >= 0 && r.bottom + grow <= innerHeight }; })()`));
+            }
+            await p2.evaluate(`__setNow(Date.parse('2028-01-01T00:10:00+08:00')); updateClocks(); true`);
+        }
+        check('1366／375／320px 與橫放 812×300：倒數數字與「新年快樂」完整在畫面內、只占一行', fit.every(f => f.ok && f.lines === 1), JSON.stringify(fit));
+        await p2.close();
+    }
+
     // ---------- 8. 版面：窄螢幕與使用者縮放 ----------
     {
         const page = await openPage(MIXED);
