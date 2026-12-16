@@ -39,7 +39,18 @@ export async function cdnSriMap() {
     return out;
 }
 
-export function makeRouter(apiHandler) {
+// 環境部國家測站資料 (moenv-data 分支的 JSON)；未指定時回傳空的有效資料，避免 404 變成 console error
+export const NATIONAL_HOST = 'raw.githubusercontent.com';
+export function nationalApi(doc, { delay = 0, status = 200, onRequest } = {}) {
+    return (u) => {
+        onRequest?.(u.toString());
+        if (status !== 200) return { status, body: 'not found', delay };
+        return { body: JSON.stringify(typeof doc === 'function' ? doc() : doc), headers: { 'Content-Type': 'application/json' }, delay };
+    };
+}
+const EMPTY_NATIONAL = nationalApi({ source: 'test', fetchedAt: null, latest: '', count: 0, stations: [] });
+
+export function makeRouter(apiHandler, nationalHandler = EMPTY_NATIONAL) {
     return async (url, req) => {
         const u = new URL(url);
         if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') return null;
@@ -49,6 +60,7 @@ export function makeRouter(apiHandler) {
         if (u.hostname.endsWith('unpkg.com') && /\.png$/.test(u.pathname)) return { body: PNG_1x1, headers: { 'Content-Type': 'image/png' } };
         if (u.hostname.endsWith('tile.openstreetmap.org')) return { body: PNG_1x1, headers: { 'Content-Type': 'image/png' } };
         if (u.hostname === 'sta.colife.org.tw') return apiHandler(u, req);
+        if (u.hostname === NATIONAL_HOST && u.pathname.endsWith('/moenv-data/moenv-stations.json')) return nationalHandler(u, req);
         return { status: 404, body: 'blocked by test router' };
     };
 }

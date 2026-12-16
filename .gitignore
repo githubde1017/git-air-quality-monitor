@@ -1,3 +1,5 @@
 node_modules/
 tests/.cache/
 tools/node_modules/
+# 本機執行 tools/fetch-moenv.mjs 的輸出
+out/

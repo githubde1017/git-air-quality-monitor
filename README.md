@@ -1,10 +1,10 @@
-# TWIoT PM2.5 科技巡檢系統 (v3.4.0)
+# TWIoT PM2.5 科技巡檢系統 (v3.5.0)
 
 ## 📋 系統簡介
 
 本系統是一款環境監測用的物聯網（IoT）可視化平台。系統整合全台微型感測器數據，以分頁遞迴抓取 PM2.5 最新觀測值，並標示資料是否過期。
 
-在 **v3.4.0** 版本中，節氣改用天文演算法、國定假日改由官方 CSV 工具產生、時間一律以台灣時間計算，並加入定時自動更新、單頁失敗重試、手機版與縮放修正。
+在 **v3.5.0** 版本中，加入環境部國家測站圖層：微型感測器資料源停更時，地圖上仍有約 80 個國家測站的即時 PM2.5 可看。
 
 ---
 
@@ -26,6 +26,18 @@
 * 狀態列顯示資料最新時間（台灣時間）；若整批資料都已過期，地圖上方會出現醒目但不擋操作的警示。
 * 頁面長時間開著時，每分鐘依目前時間重算一次等級，資料過了門檻會自動轉為「異常」。
 * 資料源少數測站經緯度順序顛倒（緯度 > 90）時自動對調；明顯錯誤的座標（如 [0,0]）仍會畫出，但運鏡只取台灣及離島範圍。
+
+### 2b. 環境部國家測站圖層（v3.5.0）
+
+* 地圖上的**黑框大圓**是環境部國家空品測站（約 80 站），資料來自環境部環境資料開放平臺 `aqx_p_432`「空氣品質指標(AQI)」，彈窗顯示 PM2.5、AQI 與狀態。
+* 該 API 需要 API key，且不允許其他網站的網頁直接呼叫，所以改由 GitHub Actions（`.github/workflows/moenv-data.yml`）每小時第 17 分帶 key 抓取，整理成 `moenv-stations.json` 發布到 `moenv-data` 分支（每次只保留一個 commit）；網頁從 `raw.githubusercontent.com` 讀取。key 存在 repo secret `MOENV_API_KEY`，不會出現在網頁或 git 裡。
+* 國家測站每小時發布，過期門檻為 3 小時（`NATIONAL_STALE_MS`）；不混入縣市下拉、清單與統計圖，也不受品質篩選影響，可用「顯示環境部國家測站」開關隱藏。
+* 微型感測器整批過期但國家測站新鮮時，警示改為提醒看黑框大圓；國家測站抓不到時狀態列顯示「暫時無法取得」，沿用上次資料。
+* 首次啟用（repo 管理者）：到環境部環境資料開放平臺 https://data.moenv.gov.tw/ 註冊會員並申請 API Key → GitHub repo Settings → Secrets and variables → Actions 新增 `MOENV_API_KEY` → Actions 頁面手動執行一次「環境部國家測站資料」。
+* 本機測試抓取：`MOENV_API_KEY=<key> node tools/fetch-moenv.mjs --out out/moenv-stations.json`（`out/` 已排除於版控）。有效測站少於 `--min`（預設 50）或有 PM2.5 數值的站少於 `--min-pm25`（預設為 `--min` 的 6 成）時不寫檔並 exit 1，避免欄位名稱改變時發布全空的資料。離線測試可用 `--input <已下載的 API 回應>`；排程用 `--skip-if-no-key`，secret 未設定時只發警告、不發布。
+* fork 本專案時：把 `scripts.js` 的 `NATIONAL_URL` 改成自己 repo 的 `moenv-data` 分支網址。
+* 國家測站使用獨立 pane（z-index 450）與 canvas，固定疊在微型感測器之上，點擊優先開出國家測站；每次同步重用既有 marker，開著的彈窗不會被關掉。
+* 注意：公開 repo 若 60 天沒有任何活動，GitHub 會自動停用排程 workflow，屆時到 Actions 頁面重新啟用。
 
 ### 3. 科技感定位特效
 
@@ -57,7 +69,7 @@
 * **Frontend**: HTML5, CSS3 (Advanced Animations)
 * **Mapping**: Leaflet.js 1.9.4（Canvas renderer, L.circleMarker & L.divIcon）
 * **Data Analysis**: Chart.js 4.6.3
-* **Data Source**: 環境部 IoT 開放平台（SensorThings API, sta.colife.org.tw）
+* **Data Source**: 環境部 IoT 開放平台（SensorThings API, sta.colife.org.tw）＋環境部環境資料開放平臺 aqx_p_432（國家測站，經 GitHub Actions 轉成公開 JSON）
 * 第三方套件皆鎖定版本並加上 SRI（`integrity` + `crossorigin`），升級時需同步更新雜湊值。
 
 ---
@@ -70,7 +82,9 @@
 * `holidays.js`: 國定假日資料（由工具產生，勿手動編輯）。
 * `solar-terms.js`: 二十四節氣天文演算法。
 * `tools/update-holidays.mjs`: 國定假日年度更新工具。
-* `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。
+* `tools/fetch-moenv.mjs`: 環境部國家測站資料抓取工具（GitHub Actions 每小時執行）。
+* `.github/workflows/moenv-data.yml`: 每小時抓國家測站資料並發布到 `moenv-data` 分支。
+* `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。
 * `02_data/`: 驗證紀錄、效能數據與截圖。
 
 ---
@@ -86,7 +100,7 @@
 前置條件：Node 22 以上（使用內建 WebSocket）與本機 Microsoft Edge（預設路徑找不到時設定環境變數 `EDGE_PATH`）。不需安裝任何套件；第一次執行會從 CDN 下載 Leaflet／Chart.js 到 `tests/.cache/`（已排除於版控），並以 `index.html` 的 SRI 比對。
 
 ```
-node tests/run-tests.mjs                                   # 功能測試（假 API 資料、時鐘與時區模擬、節氣與假日比對官方表）
+node tests/run-tests.mjs                                   # 功能測試（假 API 資料、時鐘與時區模擬、節氣與假日比對官方表、國家測站工具／workflow／圖層）
 node tests/real-api.mjs [YYYYMMDD]                         # 真實 API 完整載入，截圖寫入 02_data/
 node tests/record-api.mjs <資料夾>                          # 錄製真實 API 全部分頁
 node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
@@ -123,6 +137,9 @@ node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --
   * 單頁失敗以指數退避重試 3 次，仍失敗時保留已抓資料並顯示「部分完成」；第 1 頁失敗時沿用上次資料。
   * 輪播跳過 0 站等級，全部 0 站或完全沒有資料時暫停並說明原因。
   * 手機 375／320px 右側被切修正；viewport 不再禁止縮放；地圖加 OpenStreetMap 出處。
+* **v3.5.0**（2026-12）:
+  * 微型感測器資料源自 2026-12-10 起停更，新增環境部國家測站圖層（aqx_p_432，約 80 站）補位；由 GitHub Actions 每小時帶 key 抓取，key 不進網頁與 git。
+  * 微型感測器整批過期而國家測站新鮮時，警示改為引導看國家測站。
 
 ---
 

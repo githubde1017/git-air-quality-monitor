@@ -1,0 +1,48 @@
+# 每小時抓環境部國家測站 PM2.5 (aqx_p_432)，發布到 moenv-data 分支的 moenv-stations.json，
+# 網頁從 raw.githubusercontent.com 讀取。API key 存在 repo secret MOENV_API_KEY，不進網頁也不進 git。
+# moenv-data 分支每次都只保留一個 commit (強制覆蓋)，不會讓 repo 歷史變大；其他分支不受影響。
+name: 環境部國家測站資料
+
+on:
+  schedule:
+    - cron: '17 * * * *'   # 每小時第 17 分 (UTC)；環境部約整點後數分鐘發布
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: moenv-data
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # 抓資料時 .git/config 不留 token
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 抓取並整理資料
+        env:
+          MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
+        run: node tools/fetch-moenv.mjs --out out/moenv-stations.json --skip-if-no-key
+
+      - name: 發布到 moenv-data 分支
+        if: hashFiles('out/moenv-stations.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q
+          git checkout -q -b moenv-data
+          git add moenv-stations.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "環境部國家測站資料 $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" moenv-data

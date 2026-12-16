@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TWIoT PM2.5 v3.4.0</title>
+    <title>TWIoT PM2.5 v3.5.0</title>
     <link rel="icon" href="data:," />
     <!-- 第三方套件鎖定版本並加 SRI；升級時需同步更新 integrity -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -34,6 +34,7 @@
                 <div class="legend-item"><span class="dot orange"></span> 不良 (76-150)</div>
                 <div class="legend-item"><span class="dot red"></span> 危害 (151+)</div>
                 <div class="legend-item"><span class="dot gray"></span> 異常／離線／過期</div>
+                <div class="legend-item"><span class="dot national"></span> 黑框大圓：環境部國家測站</div>
             </div>
         </div>
     </div>
@@ -50,6 +51,7 @@
                     <label class="switch"><input type="checkbox" id="auto-play-check" checked><span class="slider"></span></label>
                     <span id="play-status">系統待命</span>
                 </div>
+                <label class="national-toggle"><input type="checkbox" id="national-check" checked> 顯示環境部國家測站</label>
             </div>
             
             <div class="filter-row">
@@ -80,6 +82,7 @@
                 <div id="station-status-summary">系統初始化完成，準備連線...</div>
                 <div id="data-freshness" class="data-freshness">資料最新時間：同步中…</div>
                 <div id="next-sync" class="data-freshness">下次自動更新：同步中…</div>
+                <div id="national-info" class="data-freshness">環境部國家測站：同步中…</div>
             </div>
         </div>
         <div id="station-info-list" class="station-list"></div>

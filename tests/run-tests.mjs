@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './lib/cdp.mjs';
 import { startServer } from './lib/server.mjs';
-import { ensureCdnCache, cdnSriMap, makeRouter, pagedApi } from './lib/routes.mjs';
+import { ensureCdnCache, cdnSriMap, makeRouter, pagedApi, nationalApi } from './lib/routes.mjs';
+import { normalize } from '../tools/fetch-moenv.mjs';
 
 // AQ_ROOT 可指向其他版本的網站資料夾 (例如舊版) 做對照
 const ROOT = process.env.AQ_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,11 +67,11 @@ await ensureCdnCache();
 const server = await startServer(ROOT);
 const browser = await launchBrowser();
 
-async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone } = {}) {
+async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national } = {}) {
     const page = await browser.newPage();
     if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
     await page.setViewport(1366, 768);
-    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest })));
+    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national));
     await page.addInitScript(CLOCK_INIT);
     await page.goto(server.url);
     if (closeModal) await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
@@ -84,8 +85,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.4.0', /<title>[^<]*v3\.4\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.4.0)', /^# .*v3\.4\.0/m.test(readme));
+        check('index.html 標題為 v3.5.0', /<title>[^<]*v3\.5\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.5.0)', /^# .*v3\.5\.0/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -103,6 +104,66 @@ try {
                 check(`tools/update-holidays.mjs ${y}：官方 CSV 產出與 holidays.js 一致`, code === 0 && out.includes('完全一致'), out.trim().split('\n').slice(-2).join(' / '));
             }
         }
+    }
+
+    // ---------- 1b. 環境部國家測站：抓取工具、workflow、key 不外洩 ----------
+    if (!process.env.AQ_ROOT) {
+        const { execFile } = await import('node:child_process');
+        const { mkdtemp, rm } = await import('node:fs/promises');
+        const { existsSync } = await import('node:fs');
+        const os = await import('node:os');
+        const http = await import('node:http');
+        const tmp = await mkdtemp(path.join(os.tmpdir(), 'aq-moenv-'));
+        const run = (args, env = {}) => new Promise(resolve => {
+            execFile(process.execPath, ['tools/fetch-moenv.mjs', ...args], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, MOENV_API_KEY: '', ...env } },
+                (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: String(stdout) + String(stderr) }));
+        });
+        try {
+            const fx = 'tests/fixtures/moenv-aqx_p_432.json';
+            const outFile = path.join(tmp, 'a.json');
+            const r1 = await run(['--input', fx, '--out', outFile, '--min', '3']);
+            const doc = r1.code === 0 ? JSON.parse(await readFile(outFile, 'utf8')) : null;
+            const byId = Object.fromEntries((doc?.stations || []).map(s => [s.id, s]));
+            check('fetch-moenv：測試資料整理出 5 站 (無座標者略過)', r1.code === 0 && doc.count === 5 && !byId['99'], r1.out.trim());
+            check('fetch-moenv：台灣時間轉 UTC、空字串 PM2.5 為 null、大寫欄位名也讀得到',
+                byId['13']?.time === '2026-12-12T07:00:00.000Z' && byId['58']?.pm25 === null && byId['47']?.pm25 === 80 && byId['47']?.time === '2026-12-12T07:00:00.000Z' && byId['47']?.name === '臺南',
+                JSON.stringify([byId['13'], byId['58'], byId['47']]));
+            const outB = path.join(tmp, 'b.json');
+            const r2 = await run(['--input', fx, '--out', outB]);
+            check('fetch-moenv：有效站數少於門檻 (預設 50) 時 exit 1 且不寫檔', r2.code === 1 && !existsSync(outB) && r2.out.includes('少於 50'), r2.out.trim());
+            const r3 = await run(['--out', outB]);
+            check('fetch-moenv：沒有 MOENV_API_KEY 時 exit 1 並說明', r3.code === 1 && r3.out.includes('MOENV_API_KEY'), r3.out.trim());
+            const r3b = await run(['--out', outB, '--skip-if-no-key']);
+            check('fetch-moenv：排程模式沒有 key 時發警告、exit 0、不寫檔', r3b.code === 0 && r3b.out.includes('::warning::') && !existsSync(outB), r3b.out.trim());
+
+            // PM2.5 欄位名稱變了 (例如 pm25)：數值全為 null，不可發布
+            const { writeFile } = await import('node:fs/promises');
+            const renamed = JSON.parse(await readFile(path.join(ROOT, fx), 'utf8'));
+            for (const rec of renamed.records) { for (const k of Object.keys(rec)) if (k.toLowerCase() === 'pm2.5') { rec.pm25 = rec[k]; delete rec[k]; } }
+            const fxRenamed = path.join(tmp, 'renamed.json');
+            await writeFile(fxRenamed, JSON.stringify(renamed));
+            const r5 = await run(['--input', fxRenamed, '--out', outB, '--min', '3']);
+            check('fetch-moenv：PM2.5 欄位名稱不符 (數值全空) 時 exit 1 且不寫檔', r5.code === 1 && !existsSync(outB) && r5.out.includes('欄位名稱可能變了'), r5.out.trim());
+            const r6 = await run(['--input', fx, '--out', outB, '--min', 'abc']);
+            check('fetch-moenv：--min 非數字時直接報錯', r6.code === 1 && r6.out.includes('正整數'), r6.out.trim());
+
+            // 伺服器把收到的網址 (含 api_key) 原樣回在錯誤訊息裡：工具輸出不得出現 key
+            const KEY = 'FAKE-KEY-7f3a9c';
+            const srv = http.createServer((req, res) => { res.writeHead(500); res.end(`error for ${req.url}`); });
+            await new Promise(r => srv.listen(0, '127.0.0.1', r));
+            const r4 = await run(['--out', outB], { MOENV_API_KEY: KEY, MOENV_API_BASE: `http://127.0.0.1:${srv.address().port}/api/v2` });
+            srv.close();
+            check('fetch-moenv：API 錯誤訊息含 key 時輸出一律遮蔽，重試 3 次後 exit 1', r4.code === 1 && !r4.out.includes(KEY) && r4.out.includes('***') && (r4.out.match(/次下載失敗/g) || []).length === 3, r4.out.trim().split('\n').slice(-2).join(' / '));
+        } finally {
+            await rm(tmp, { recursive: true, force: true });
+        }
+        const wf = await readFile(path.join(ROOT, '.github', 'workflows', 'moenv-data.yml'), 'utf8');
+        check('workflow：key 從 secrets.MOENV_API_KEY 取得，只推 moenv-data 分支',
+            wf.includes('${{ secrets.MOENV_API_KEY }}') && /git push -q -f \S+ moenv-data\s*$/m.test(wf) && !/\b(main|gh-pages|master)\b/.test(wf.replace(/^#.*$/gm, '')), '');
+        check('workflow：權限只給 job、checkout 不保留 token、沒有 key 時略過發布',
+            /^permissions: \{\}/m.test(wf) && wf.includes('persist-credentials: false') && wf.includes('--skip-if-no-key') && wf.includes("if: hashFiles('out/moenv-stations.json') != ''"), '');
+        const js = await readFile(path.join(ROOT, 'scripts.js'), 'utf8');
+        check('網頁程式不含 api_key，只讀 moenv-data 分支的公開 JSON', !/api_key/i.test(js) && js.includes('/moenv-data/moenv-stations.json'));
     }
 
     // ---------- 2. 過期資料、篩選、狀態列、XSS ----------
@@ -305,6 +366,124 @@ try {
         check('資料全過期時輪播跳過 0 站等級、停在「異常」不留白；全部 0 站時暫停並說明', JSON.stringify(play.seq) === '["異常","異常","異常"]' && play.status.includes('其他等級 0 站') && play.markers === 2 && play.empty === '輪播暫停：不存在市沒有可顯示的測站', JSON.stringify(play));
         noErrors(page, '情境 B');
         await page.close();
+    }
+
+    // ---------- 3b. 環境部國家測站圖層 ----------
+    {
+        const raw = JSON.parse(await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'moenv-aqx_p_432.json'), 'utf8'));
+        const natDoc = timeMs => {
+            const { stations } = normalize(raw);
+            for (const s of stations) s.time = new Date(timeMs).toISOString();
+            return { source: 'test', fetchedAt: new Date(NOW).toISOString(), latest: new Date(timeMs).toISOString(), count: stations.length, stations };
+        };
+        const NAT_FRESH = NOW - 30 * 60 * 1000;
+        const NAT_EXPECTED = { 'moenv-13': '良好', 'moenv-6': '普通', 'moenv-58': '異常', 'moenv-47': '不良', 'moenv-63': '良好' };
+
+        // 微型感測器正常 + 國家測站新鮮
+        {
+            const page = await openPage(MIXED, { national: nationalApi(natDoc(NAT_FRESH)) });
+            await page.waitFor(DONE);
+            const v = await page.evaluate(`({ layers: nationalLayer.getLayers().length, levels: Object.fromEntries(national.recs.map(r => [r.id, r.level])),
+                info: document.getElementById('national-info').textContent, iot: stations.size, iotMarkers: markersLayer.getLayers().length,
+                cities: [...document.getElementById('city-select').options].map(o => o.value),
+                cards: [...document.querySelectorAll('.station-card')].some(c => c.textContent.includes('古亭')),
+                chart: (() => { document.getElementById('show-chart-btn').click(); return Chart.getChart('station-chart').data.datasets[0].data.reduce((a, b) => a + b, 0); })() })`);
+            check('國家測站：畫出 5 個黑框大圓，等級依 PM2.5 判定 (缺值為異常)', v.layers === 5 && JSON.stringify(v.levels) === JSON.stringify(NAT_EXPECTED), JSON.stringify(v.levels));
+            check('國家測站：狀態列顯示站數與發布時間 (台灣時間)', v.info === '環境部國家測站：5 站，發布時間 2026/12/12 15:30', v.info);
+            check('國家測站不混入微型感測器的測站數、縣市下拉、清單與統計圖', v.iot === 8 && v.iotMarkers === 8 && !v.cities.includes('花蓮縣') && !v.cities.includes('臺南市') && !v.cards && v.chart === 8, JSON.stringify(v));
+
+            // 篩選「異常」只影響微型感測器
+            await page.evaluate(`(() => { const s = document.getElementById('quality-select'); s.value = '異常'; s.dispatchEvent(new Event('change')); })()`);
+            const f = await page.evaluate(`({ iot: markersLayer.getLayers().length, nat: nationalLayer.getLayers().length })`);
+            check('品質篩選不隱藏國家測站', f.iot === 3 && f.nat === 5, JSON.stringify(f));
+
+            // 開關
+            const t = await page.evaluate(`(() => { const c = document.getElementById('national-check'); c.checked = false; c.dispatchEvent(new Event('change'));
+                const off = nationalLayer.getLayers().length; c.checked = true; c.dispatchEvent(new Event('change')); return { off, on: nationalLayer.getLayers().length }; })()`);
+            check('「顯示環境部國家測站」開關可隱藏與恢復圖層', t.off === 0 && t.on === 5, JSON.stringify(t));
+
+            // XSS 與彈窗
+            await page.evaluate(`national.recs.find(r => r.id === 'moenv-63').marker.openPopup(); true`);
+            await new Promise(r => setTimeout(r, 600));
+            const x = await page.evaluate(`({ xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img').length, text: document.querySelector('.leaflet-popup-content')?.textContent || '' })`);
+            check('國家測站彈窗：名稱含 <img onerror> 以純文字顯示，並標示來源與 AQI', x.xss === undefined && x.imgs === 0 && x.text.includes('<img src=z') && x.text.includes('環境部國家測站') && x.text.includes('AQI: 20（良好）'), JSON.stringify(x));
+
+            // 疊放順序：國家測站與微型感測器同座標，微型 marker 之後重新加入 (模擬輪播)，點擊仍要命中國家測站
+            const pt = await page.evaluate(`(async () => {
+                map.closePopup();
+                document.getElementById('chart-floating-window').style.display = 'none';   // 前面開過的統計圖會擋住地圖
+                const nat = national.recs.find(r => r.id === 'moenv-13'); const iot = stations.get(1);
+                nat.marker.setLatLng([iot.lat, iot.lng]);
+                map.setView([iot.lat, iot.lng], 13, { animate: false });
+                // 微型 marker 先移除再加回 (如同輪播換等級)，排到圖層最後；不運鏡，避免地圖移動
+                selectedQuality = '異常'; applyFilters(false); selectedQuality = '所有'; applyFilters(false);
+                await new Promise(r => setTimeout(r, 600));
+                const p = map.latLngToContainerPoint([iot.lat, iot.lng]); const box = map.getContainer().getBoundingClientRect();
+                const x = box.left + p.x, y = box.top + p.y; const el = document.elementFromPoint(x, y);
+                return { x, y, topPane: el.closest('.leaflet-pane')?.className || el.tagName, iotOnMap: iot.onMap };
+            })()`);
+            for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+                await page.send('Input.dispatchMouseEvent', { type, x: pt.x, y: pt.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+            }
+            await new Promise(r => setTimeout(r, 500));
+            const hit = { ...pt, popup: await page.evaluate(`document.querySelector('.leaflet-popup-content')?.textContent || ''`) };
+            check('國家測站疊在微型感測器之上：同座標點擊開出國家測站彈窗', hit.popup.includes('古亭（環境部國家測站）') && /leaflet-national-pane/.test(hit.topPane) && hit.iotOnMap, JSON.stringify(hit));
+
+            // 同步後重用 marker：開著的國家測站彈窗不會被關掉
+            const keep = await page.evaluate(`(async () => {
+                const before = L.stamp(national.recs.find(r => r.id === 'moenv-13').marker);
+                document.getElementById('refresh-now-btn').click();
+                await new Promise(r => setTimeout(r, 300));
+                while (syncPromise) await new Promise(r => setTimeout(r, 50));
+                return { same: before === L.stamp(national.recs.find(r => r.id === 'moenv-13').marker),
+                         open: national.recs.find(r => r.id === 'moenv-13').marker.isPopupOpen(), layers: nationalLayer.getLayers().length };
+            })()`);
+            check('重新同步時重用國家測站 marker，已開啟的彈窗維持開啟', keep.same && keep.open && keep.layers === 5, JSON.stringify(keep));
+
+            // 3 小時後重算：國家測站過期
+            const re = await page.evaluate(`(() => { __setNow(${NOW} + 3 * 3600 * 1000); recheckStaleness();
+                return { all: national.recs.every(r => r.level === '異常'), info: document.getElementById('national-info').textContent }; })()`);
+            check('國家測站超過 3 小時：重算後全部歸「異常」並標示已過期', re.all && re.info.includes('（已過期）'), JSON.stringify(re));
+            await page.evaluate(`__setNow(${NOW}); true`);
+            noErrors(page, '國家測站');
+            await page.close();
+        }
+
+        // 微型感測器整批過期 + 國家測站新鮮：警示指向國家測站
+        {
+            const page = await openPage(ALL_STALE, { national: nationalApi(natDoc(NAT_FRESH)) });
+            await page.waitFor(DONE);
+            const b = await page.evaluate(`({ display: getComputedStyle(document.getElementById('stale-banner')).display, text: document.getElementById('stale-banner').textContent })`);
+            check('微型感測器過期但國家測站新鮮：警示說明改看黑框大圓的國家測站', b.display === 'block' && b.text.includes('微型感測器已逾 2 小時未更新') && b.text.includes('環境部國家測站（2026/12/12 15:30 發布）'), JSON.stringify(b));
+            noErrors(page, '國家測站補位');
+            await page.close();
+        }
+
+        // 國家測站資料不存在 (404)：微型感測器照常，狀態列說明
+        {
+            const page = await openPage(ALL_STALE, { national: nationalApi(null, { status: 404 }) });
+            await page.waitFor(DONE);
+            const v = await page.evaluate(`({ info: document.getElementById('national-info').textContent, banner: document.getElementById('stale-banner').textContent, iot: stations.size, nat: nationalLayer.getLayers().length })`);
+            check('國家測站 404：微型感測器照常同步，狀態列顯示「暫時無法取得」，警示維持原文', v.info === '環境部國家測站：暫時無法取得' && v.iot === 2 && v.nat === 0 && v.banner.includes('資料源已逾'), JSON.stringify(v));
+            const errs = page.errors.filter(e => !/status of 404/.test(e));
+            check('國家測站 404：除了 404 本身沒有其他 console error', errs.length === 0, errs.join(' | '));
+            await page.close();
+        }
+
+        // 國家測站本次失敗：沿用上次資料
+        {
+            let status = 200;
+            const handler = u => nationalApi(natDoc(NAT_FRESH), { status })(u);
+            const page = await openPage(MIXED, { national: handler });
+            await page.waitFor(DONE);
+            status = 503;
+            await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
+            await new Promise(r => setTimeout(r, 300));
+            await page.waitFor(DONE, { timeout: 30000 });
+            const v = await page.evaluate(`({ info: document.getElementById('national-info').textContent, nat: nationalLayer.getLayers().length })`);
+            check('國家測站本次更新失敗：保留上次 5 站並註明沿用', v.nat === 5 && v.info.includes('本次更新失敗，沿用上次資料'), JSON.stringify(v));
+            await page.close();
+        }
     }
 
     // ---------- 4. 重複按更新只有一條抓取 ----------

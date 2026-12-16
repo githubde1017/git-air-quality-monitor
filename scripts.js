@@ -103,6 +103,11 @@ function updateClocks() {
 // 環保署開放資料 API (含 nextLink 機制)；伺服器每頁上限 1000 筆；加選 phenomenonTime 以判斷資料是否過期
 const API_URL = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams?$top=1000&$expand=Thing($select=name,properties),Thing/Locations($select=location/coordinates),Observations($orderby=phenomenonTime%20desc;$top=1;$select=result,phenomenonTime)&$filter=name%20eq%20%27PM2.5%27';
 
+// 環境部國家測站 (aqx_p_432)：由 GitHub Actions 每小時帶 API key 抓取，發布到 moenv-data 分支；網頁只讀公開 JSON，不接觸 key
+const NATIONAL_URL = 'https://raw.githubusercontent.com/githubde1017/git-air-quality-monitor/moenv-data/moenv-stations.json';
+// 國家測站每小時發布，再加上排程與 CDN 快取延遲，門檻放寬為 3 小時
+const NATIONAL_STALE_MS = 3 * 60 * 60 * 1000;
+
 const FETCH_TIMEOUT_MS = 30000;   // 單頁逾時，避免卡住整個同步
 let syncPromise = null;           // 同步進行中的 Promise；有值時忽略新的更新請求
 
@@ -154,6 +159,7 @@ async function fetchPageWithRetry(url, pageNo) {
 
 async function runSync() {
     addLog("🌐 啟動 IoT 大數據串接...");
+    const nationalDone = fetchNational();   // 與微型感測器並行；本身不會拋錯
     const gen = ++syncGen;
     let nextURL = API_URL;
     let received = 0;
@@ -192,8 +198,109 @@ async function runSync() {
         updateFreshness();   // 中途失敗也更新已取得資料的最新時間與警示
         updateChart();
     } finally {
+        await nationalDone;
         scheduleNextSync();
     }
+}
+
+// --- 環境部國家測站圖層 ---
+// 約 80 站；不進縣市下拉、清單與統計圖 (那些是微型感測器的統計)
+// 使用獨立 pane 與 canvas，固定疊在上萬個微型感測器之上，點擊也優先命中國家測站
+const NATIONAL_PANE = 'nationalPane';
+map.createPane(NATIONAL_PANE).style.zIndex = 450;   // overlayPane 為 400、popup 為 700
+const nationalRenderer = L.canvas({ pane: NATIONAL_PANE, padding: 0.5 });
+const national = { recs: [], latest: null, ok: null, error: '' };
+const nationalLayer = L.layerGroup().addTo(map);
+const nationalMarkers = new Map();   // id -> marker；同步時重用，開著的彈窗不會被關掉
+
+async function fetchNational() {
+    try {
+        await loadNational();
+        drawNational();
+        updateFreshness();
+    } catch (e) {
+        console.warn('國家測站顯示更新失敗', e);   // 不讓例外中斷自動同步排程
+    }
+}
+
+async function loadNational() {
+    try {
+        // raw.githubusercontent.com 會快取數分鐘；每 10 分鐘換一次查詢字串
+        const json = await fetchPage(`${NATIONAL_URL}?t=${Math.floor(Date.now() / 600000)}`);
+        const list = Array.isArray(json?.stations) ? json.stations : [];
+        const now = Date.now();
+        national.recs = list.map(s => {
+            const time = Date.parse(String(s?.time ?? ''));
+            const t = Number.isFinite(time) ? time : null;
+            const val = s?.pm25 === null || s?.pm25 === undefined ? null : s.pm25;
+            return {
+                id: `moenv-${String(s?.id ?? '')}`,
+                name: String(s?.name ?? ''),
+                city: String(s?.county ?? ''),
+                status: String(s?.status ?? ''),
+                aqi: s?.aqi === null || s?.aqi === undefined ? null : String(s.aqi),
+                val, time: t,
+                level: levelOf(val, t, now, NATIONAL_STALE_MS),
+                lat: Number(s?.lat), lng: Number(s?.lng)
+            };
+        }).filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng));
+        national.latest = national.recs.reduce((a, r) => (r.time !== null && (a === null || r.time > a) ? r.time : a), null);
+        national.ok = true;
+        national.error = '';
+    } catch (e) {
+        national.ok = false;   // 保留上次的國家測站資料
+        national.error = e.message;
+        console.warn('國家測站資料取得失敗', e);
+    }
+}
+
+function buildNationalPopup(rec) {
+    const box = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = `${rec.name}（環境部國家測站）`;
+    box.appendChild(title);
+    const lines = [`縣市: ${rec.city}`, `PM2.5: ${displayValue(rec)}`, `AQI: ${rec.aqi ?? '無資料'}${rec.status ? `（${rec.status}）` : ''}`,
+                   `等級: ${rec.level}`, `發布: ${formatTW(rec.time)}`];
+    for (const line of lines) {
+        box.appendChild(document.createElement('br'));
+        box.appendChild(document.createTextNode(line));
+    }
+    return box;
+}
+
+function drawNational() {
+    const check = document.getElementById('national-check');
+    const show = !check || check.checked;
+    const keep = new Set();
+    for (const rec of national.recs) {
+        keep.add(rec.id);
+        let m = nationalMarkers.get(rec.id);
+        if (!m) {
+            m = L.circleMarker([rec.lat, rec.lng], {
+                pane: NATIONAL_PANE, renderer: nationalRenderer, radius: 9,
+                color: '#111', weight: 3, fillOpacity: 0.95
+            });
+            nationalMarkers.set(rec.id, m);
+        } else {
+            m.setLatLng([rec.lat, rec.lng]);
+        }
+        m.setStyle({ fillColor: getColor(rec.level) });
+        m.bindPopup(() => buildNationalPopup(rec));   // Leaflet 會重用同一個 popup 並更新內容，已開啟的彈窗維持開啟
+        rec.marker = m;
+        if (show) nationalLayer.addLayer(m); else nationalLayer.removeLayer(m);
+    }
+    for (const [id, m] of nationalMarkers) {
+        if (keep.has(id)) continue;
+        nationalLayer.removeLayer(m);
+        nationalMarkers.delete(id);
+    }
+}
+
+function nationalSummary() {
+    if (national.ok === null) return '環境部國家測站：同步中…';
+    if (national.recs.length === 0) return national.ok ? '環境部國家測站：目前沒有資料' : '環境部國家測站：暫時無法取得';
+    const fresh = !isStale(national.latest, Date.now(), NATIONAL_STALE_MS);
+    return `環境部國家測站：${national.recs.length} 站，發布時間 ${formatTW(national.latest)}${fresh ? '' : '（已過期）'}${national.ok ? '' : '，本次更新失敗，沿用上次資料'}`;
 }
 
 // --- 定時自動重新同步 ---
@@ -524,8 +631,8 @@ function getObsTime(item) {
     return Number.isFinite(ms) ? ms : null;
 }
 
-function isStale(obsTime, now = Date.now()) {
-    return obsTime === null || now - obsTime > STALE_THRESHOLD_MS;
+function isStale(obsTime, now = Date.now(), limitMs = STALE_THRESHOLD_MS) {
+    return obsTime === null || now - obsTime > limitMs;
 }
 
 // 等級判定：數值門檻沿用 getLevel；無觀測、負值或過期一律歸「異常」
@@ -533,18 +640,25 @@ function classifyItem(item, now = Date.now()) {
     return levelOf(item?.Observations?.[0]?.result, getObsTime(item), now);
 }
 
-function levelOf(raw, obsTime, now = Date.now()) {
+function levelOf(raw, obsTime, now = Date.now(), limitMs = STALE_THRESHOLD_MS) {
     const val = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
     if (!Number.isFinite(val)) return '異常';
-    if (isStale(obsTime, now)) return '異常';
+    if (isStale(obsTime, now, limitMs)) return '異常';
     return getLevel(val);
 }
 
 // 頁面長時間開著時，資料會隨時間變過期：定期重算等級 (不重新抓取)
 const STALE_RECHECK_MS = 60 * 1000;
 function recheckStaleness() {
-    if (syncPromise || stations.size === 0) return;
+    if (syncPromise) return;
     const now = Date.now();
+    let natChanged = false;
+    for (const rec of national.recs) {
+        const lv = levelOf(rec.val, rec.time, now, NATIONAL_STALE_MS);
+        if (lv !== rec.level) { rec.level = lv; natChanged = true; }
+    }
+    if (natChanged) drawNational();
+    if (stations.size === 0) { updateFreshness(); return; }
     let changed = 0;
     for (const rec of stations.values()) {
         const lv = levelOf(rec.val, rec.time, now);
@@ -569,12 +683,16 @@ function updateFreshness() {
     }
     const infoEl = document.getElementById('data-freshness');
     if (infoEl) infoEl.textContent = `資料最新時間：${formatTW(latest)}（台灣時間）`;
+    const natEl = document.getElementById('national-info');
+    if (natEl) natEl.textContent = nationalSummary();
     const banner = document.getElementById('stale-banner');
     if (banner) {
         const allStale = stations.size > 0 && isStale(latest);
-        banner.textContent = allStale
-            ? `⚠️ 資料源已逾 ${STALE_THRESHOLD_MS / 3600000} 小時未更新（最新 ${formatTW(latest)}），以下數值非即時`
-            : '';
+        const natFresh = national.recs.length > 0 && !isStale(national.latest, Date.now(), NATIONAL_STALE_MS);
+        banner.textContent = !allStale ? ''
+            : natFresh
+                ? `⚠️ 微型感測器已逾 ${STALE_THRESHOLD_MS / 3600000} 小時未更新（最新 ${formatTW(latest)}），灰點非即時；黑框大圓點為環境部國家測站（${formatTW(national.latest)} 發布）`
+                : `⚠️ 資料源已逾 ${STALE_THRESHOLD_MS / 3600000} 小時未更新（最新 ${formatTW(latest)}），以下數值非即時`;
         banner.style.display = allStale ? 'block' : 'none';
     }
 }
@@ -719,6 +837,7 @@ window.onload = () => {
     document.getElementById('quality-select').onchange = (e) => {
         selectedQuality = e.target.value; applyFilters(true);
     };
+    document.getElementById('national-check').onchange = () => drawNational();
     // 修改後的定位邏輯 (整合至 v3.2.0)
     document.getElementById('locate-btn').onclick = function() {
         const btn = this;
