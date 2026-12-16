@@ -36,7 +36,7 @@
 * 微型感測器整批過期但國家測站新鮮時，警示改為提醒看黑框大圓；國家測站抓不到時狀態列顯示「暫時無法取得」，沿用上次資料。
 * 首次啟用（repo 管理者）：到環境部環境資料開放平臺 https://data.moenv.gov.tw/ 註冊會員並申請 API Key → GitHub repo Settings → Secrets and variables → Actions 新增 `MOENV_API_KEY` → Actions 頁面手動執行一次「環境部國家測站資料」。
 * 本機測試抓取：`MOENV_API_KEY=<key> node tools/fetch-moenv.mjs --out out/moenv-stations.json`（`out/` 已排除於版控）。有效測站少於 `--min`（預設 50）或有 PM2.5 數值的站少於 `--min-pm25`（預設為 `--min` 的 6 成）時不寫檔並 exit 1，避免欄位名稱改變時發布全空的資料。離線測試可用 `--input <已下載的 API 回應>`；排程用 `--skip-if-no-key`，secret 未設定時只發警告、不發布。
-* 網站位址：https://githubde1017.github.io/airq/ （2026-12 由 git-air-quality-monitor 改名）。部署在 GitHub Pages 時，網頁依網址（`<帳號>.github.io/<repo>/`）自動讀取同一個 repo 的 `moenv-data` 分支，改名或 fork 不需改程式；本機開啟時讀 `NATIONAL_REPO_DEFAULT`。
+* 網站位址：https://githubde1017.github.io/git-air-quality-monitor/ 。部署在 GitHub Pages 時，網頁依網址（`<帳號>.github.io/<repo>/`）自動讀取同一個 repo 的 `moenv-data` 分支，改名或 fork 不需改程式；本機開啟時讀 `NATIONAL_REPO_DEFAULT`。
 * 國家測站使用獨立 pane（z-index 450）與 canvas，固定疊在微型感測器之上，點擊優先開出國家測站；每次同步重用既有 marker，開著的彈窗不會被關掉。
 * 注意：公開 repo 若 60 天沒有任何活動，GitHub 會自動停用排程 workflow，屆時到 Actions 頁面重新啟用。
 
