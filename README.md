@@ -31,7 +31,7 @@
 ### 2b. 環境部國家測站圖層（v3.5.0）
 
 * 地圖上的**黑框大圓**是環境部國家空品測站（約 80 站），資料來自環境部環境資料開放平臺 `aqx_p_432`「空氣品質指標(AQI)」，彈窗顯示 PM2.5、AQI 與狀態。
-* 該 API 需要 API key，且不允許其他網站的網頁直接呼叫，所以改由 GitHub Actions（`.github/workflows/moenv-data.yml`）每小時第 17 分帶 key 抓取，整理成 `moenv-stations.json` 發布到 `moenv-data` 分支（每次只保留一個 commit）；網頁從 `raw.githubusercontent.com` 讀取。key 存在 repo secret `MOENV_API_KEY`，不會出現在網頁或 git 裡。
+* 該 API 需要 API key，且不允許其他網站的網頁直接呼叫，所以改由 GitHub Actions（`.github/workflows/moenv-data.yml`）每 20 分鐘（第 7、27、47 分）帶 key 抓取（GitHub 排程常延遲或漏跑，實測每小時一次時 22 小時只跑 3 次，所以多排幾輪），整理成 `moenv-stations.json` 發布到 `moenv-data` 分支（每次只保留一個 commit）；網頁從 `raw.githubusercontent.com` 讀取。key 存在 repo secret `MOENV_API_KEY`，不會出現在網頁或 git 裡。
 * 國家測站每小時發布，過期門檻為 3 小時（`NATIONAL_STALE_MS`）；不混入縣市下拉、清單與統計圖，也不受品質篩選影響，可用「顯示環境部國家測站」開關隱藏。
 * 微型感測器整批過期但國家測站新鮮時，警示改為提醒看黑框大圓；國家測站抓不到時狀態列顯示「暫時無法取得」，沿用上次資料。
 * 首次啟用（repo 管理者）：到環境部環境資料開放平臺 https://data.moenv.gov.tw/ 註冊會員並申請 API Key → GitHub repo Settings → Secrets and variables → Actions 新增 `MOENV_API_KEY` → Actions 頁面手動執行一次「環境部國家測站資料」。
@@ -83,8 +83,8 @@
 * `holidays.js`: 國定假日資料（由工具產生，勿手動編輯）。
 * `solar-terms.js`: 二十四節氣天文演算法。
 * `tools/update-holidays.mjs`: 國定假日年度更新工具。
-* `tools/fetch-moenv.mjs`: 環境部國家測站資料抓取工具（GitHub Actions 每小時執行）。
-* `.github/workflows/moenv-data.yml`: 每小時抓國家測站資料並發布到 `moenv-data` 分支。
+* `tools/fetch-moenv.mjs`: 環境部國家測站資料抓取工具（GitHub Actions 每 20 分鐘執行）。
+* `.github/workflows/moenv-data.yml`: 每 20 分鐘抓國家測站資料並發布到 `moenv-data` 分支。
 * `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。
 * `02_data/`: 驗證紀錄、效能數據與截圖。
 

@@ -1,11 +1,13 @@
-# 每小時抓環境部國家測站 PM2.5 (aqx_p_432)，發布到 moenv-data 分支的 moenv-stations.json，
+# 每 20 分鐘抓環境部國家測站 PM2.5 (aqx_p_432)，發布到 moenv-data 分支的 moenv-stations.json，
 # 網頁從 raw.githubusercontent.com 讀取。API key 存在 repo secret MOENV_API_KEY，不進網頁也不進 git。
 # moenv-data 分支每次都只保留一個 commit (強制覆蓋)，不會讓 repo 歷史變大；其他分支不受影響。
 name: 環境部國家測站資料
 
 on:
   schedule:
-    - cron: '17 * * * *'   # 每小時第 17 分 (UTC)；環境部約整點後數分鐘發布
+    # 每 20 分鐘一次（第 7、27、47 分）：GitHub 排程常延遲或整輪跳過，實測 12/16–17 每小時一次的設定 22 小時只跑了 3 次，
+    # 多排幾輪讓資料不會落後太久；環境部約整點後數分鐘發布，同一份資料重複抓只是覆蓋成同樣內容
+    - cron: '7,27,47 * * * *'
   workflow_dispatch:
 
 permissions: {}
