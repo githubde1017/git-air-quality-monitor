@@ -501,6 +501,22 @@ try {
             check('國家測站本次更新失敗：保留上次 5 站並註明沿用', v.nat === 5 && v.info.includes('本次更新失敗，沿用上次資料'), JSON.stringify(v));
             await page.close();
         }
+
+        // 微型感測器 API 一直 500 (2026-12-17 起的實況)：有國家測站時改顯示說明；兩邊都沒有時維持紅字
+        for (const natOk of [true, false]) {
+            const page = await browser.newPage();
+            await page.setViewport(1366, 768);
+            await page.setRouter(makeRouter(() => ({ status: 500, body: 'error' }), natOk ? nationalApi(natDoc(NAT_FRESH)) : nationalApi(null, { status: 404 })));
+            await page.addInitScript(CLOCK_INIT);
+            await page.goto(server.url);
+            await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
+            await page.waitFor(`syncPromise === null && /資料源無回應|同步中斷/.test(document.getElementById('station-status-summary').textContent)`, { timeout: 40000 });
+            const v = await page.evaluate(`({ log: document.getElementById('station-status-summary').textContent, nat: nationalLayer.getLayers().length, iot: stations.size, next: nextSyncAt !== null })`);
+            if (natOk) check('微型感測器 API 500、國家測站正常：狀態列說明改看國家測站，地圖仍有 5 站，照常排下次同步',
+                v.log === '⚠️ 微型感測器資料源無回應（API 回應異常 (HTTP 500)），目前顯示環境部國家測站 5 站' && v.nat === 5 && v.iot === 0 && v.next, JSON.stringify(v));
+            else check('微型感測器 API 500、國家測站也沒有：維持「同步中斷」紅字', v.log === '❌ 同步中斷: API 回應異常 (HTTP 500)' && v.nat === 0 && v.next, JSON.stringify(v));
+            await page.close();
+        }
     }
 
     // ---------- 4. 重複按更新只有一條抓取 ----------

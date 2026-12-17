@@ -172,6 +172,7 @@ async function runSync() {
     let nextURL = API_URL;
     let received = 0;
     let page = 1;
+    let microError = null;
     nextSyncAt = null;
     updateNextSyncLabel();
 
@@ -200,6 +201,7 @@ async function runSync() {
             addLog(`⚠️ 本次同步失敗，沿用上次資料（${e.message}）`);
             console.warn('同步失敗，沿用上次資料', e);
         } else {
+            microError = e.message;
             addLog(`❌ 同步中斷: ${e.message}`);
             console.error(e);
         }
@@ -207,6 +209,10 @@ async function runSync() {
         updateChart();
     } finally {
         await nationalDone;
+        // 微型感測器一站都沒拿到、但國家測站有資料：說明網站仍可用，不只顯示紅字錯誤
+        if (microError && gen === syncGen && national.recs.length > 0) {
+            addLog(`⚠️ 微型感測器資料源無回應（${microError}），目前顯示環境部國家測站 ${national.recs.length} 站`);
+        }
         scheduleNextSync();
     }
 }
