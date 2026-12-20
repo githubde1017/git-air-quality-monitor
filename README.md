@@ -108,6 +108,8 @@ node tests/record-api.mjs <資料夾>                          # 錄製真實 AP
 node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
 ```
 
+**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs`。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。
+
 ### 年度維護：國定假日（每年 6～7 月執行一次）
 
 人事行政總處通常在每年 6～7 月公布次年的「政府行政機關辦公日曆表」（116 年版於 2026 年 7 月上架）。6 月執行時若工具回報「找不到」，7 月再跑一次。需要 Node 22 以上（使用內建 fetch 與 Big5 解碼）。
