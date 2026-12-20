@@ -85,6 +85,7 @@
 * `tools/update-holidays.mjs`: 國定假日年度更新工具。
 * `tools/fetch-moenv.mjs`: 環境部國家測站資料抓取工具（GitHub Actions 每 20 分鐘執行）。
 * `.github/workflows/moenv-data.yml`: 每 20 分鐘抓國家測站資料並發布到 `moenv-data` 分支。
+* `.github/workflows/ci.yml`: 每次 push／PR 跑功能測試；main 通過且 Pages 來源為 GitHub Actions 時部署網站。
 * `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。
 * `02_data/`: 驗證紀錄、效能數據與截圖。
 
@@ -107,6 +108,8 @@ node tests/screenshot-newyear.mjs [YYYYMMDD]               # 跨年倒數與煙�
 node tests/record-api.mjs <資料夾>                          # 錄製真實 API 全部分頁
 node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
 ```
+
+**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs`。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 5 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
 
 ### 年度維護：國定假日（每年 6～7 月執行一次）
 

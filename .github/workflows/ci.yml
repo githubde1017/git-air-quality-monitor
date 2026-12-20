@@ -1,0 +1,89 @@
+# 每次 push 或 PR 自動跑功能測試（Edge 無頭模式 + 假 API 回應，不連真實資料源），
+# main 測試通過才部署 GitHub Pages。
+# 部署只在 Pages 來源設為「GitHub Actions」時執行；仍是「從 main 分支部署」時自動略過，現有網站照舊。
+# 切換方式：GitHub repo → Settings → Pages → Build and deployment → Source 選 GitHub Actions。
+name: 測試與部署
+
+on:
+  push:
+    branches-ignore: [moenv-data, gh-pages]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}   # main 不中途取消，避免部署做一半
+
+jobs:
+  test:
+    runs-on: windows-latest   # 內建 Microsoft Edge，測試程式不用改
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: 功能測試
+        run: node tests/run-tests.mjs
+
+  pages-mode:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: read
+    outputs:
+      build_type: ${{ steps.mode.outputs.build_type }}
+    steps:
+      - name: 查 Pages 來源
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t=$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq .build_type 2>&1) || true
+          echo "Pages build_type=$t（workflow 才部署；legacy 表示仍由 main 分支直接發布）"
+          case "$t" in
+            workflow|legacy) echo "build_type=$t" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::查不到 Pages 來源，不部署；網站可能沒有更新，請檢查權限或 Pages 設定"; exit 1 ;;
+          esac
+
+  deploy:
+    needs: pages-mode
+    if: needs.pages-mode.outputs.build_type == 'workflow'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 只放網站需要的檔案
+        run: |
+          mkdir _site
+          cp index.html scripts.js styles.css holidays.js solar-terms.js _site/
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
