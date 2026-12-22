@@ -442,6 +442,41 @@ try {
             const pol = await page.evaluate(`document.querySelector('.leaflet-popup-content')?.textContent || ''`);
             check('國家測站彈窗：有主要污染物時顯示', pol.includes('主要污染物: 細懸浮微粒') && pol.includes('等級: 普通（依 AQI）'), pol);
 
+            // 定位後的附近空品摘要 (假定位：不呼叫瀏覽器 geolocation)
+            const near = await page.evaluate(`(async () => {
+                map.closePopup(); map.locate = () => map;
+                document.getElementById('auto-play-check').checked = true; selectedQuality = '不良'; document.getElementById('quality-select').value = '不良'; applyFilters(false);   // 模擬輪播進行中
+                const btn = document.getElementById('locate-btn'); btn.click(); btn.click(); btn.click();
+                const listeners = [(map._events.locationfound || []).length, (map._events.locationerror || []).length];
+                map.fire('locationfound', { latlng: L.latLng(24.015, 121.015) });
+                await new Promise(r => setTimeout(r, 300));
+                const text = document.querySelector('.leaflet-popup-content')?.textContent || '';
+                const after = [(map._events.locationfound || []).length, (map._events.locationerror || []).length];
+                return { listeners, after, text, xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img').length,
+                    play: document.getElementById('auto-play-check').checked, q: selectedQuality, qs: document.getElementById('quality-select').value, onMap: stations.get(1).onMap };
+            })()`);
+            check('定位後暫停輪播、品質篩選改回「所有」，附近測站顯示在地圖上', near.play === false && near.q === '所有' && near.qs === '所有' && near.onMap === true, JSON.stringify({ play: near.play, q: near.q, qs: near.qs, onMap: near.onMap }));
+            check('定位：重複點擊不累積監聽，成功後兩種監聽都清掉', JSON.stringify(near.listeners) === '[1,1]' && JSON.stringify(near.after) === '[0,0]', JSON.stringify([near.listeners, near.after]));
+            check('定位後彈出附近空品：2 公里內非異常微型感測器中位數 (排除過期) 與最近國家測站',
+                near.text.includes('你附近的空氣') && near.text.includes('2 公里內微型感測器 2 站，PM2.5 中位數 30（良好）')
+                && near.text.includes('最近國家測站：<img src=z') && near.text.includes('AQI 20，良好') && near.xss === undefined && near.imgs === 0, near.text);
+
+            // 微型感測器彈窗：10 公里內有國家測站時列出對照
+            const cmp = await page.evaluate(`(async () => {
+                map.closePopup();
+                const qs = document.getElementById('quality-select'); qs.value = '所有'; qs.dispatchEvent(new Event('change'));   // 前面的測試留下「異常」篩選
+                const iot = stations.get(1); const nat = national.recs.find(r => r.id === 'moenv-13');
+                const orig = [nat.lat, nat.lng]; nat.lat = iot.lat + 0.01; nat.lng = iot.lng;
+                iot.marker.openPopup(); await new Promise(r => setTimeout(r, 300));
+                const withNat = document.querySelector('.leaflet-popup-content')?.textContent || '';
+                map.closePopup(); [nat.lat, nat.lng] = orig;
+                iot.marker.openPopup(); await new Promise(r => setTimeout(r, 300));
+                const without = document.querySelector('.leaflet-popup-content')?.textContent || '';
+                map.closePopup(); return { withNat, without };
+            })()`);
+            check('微型感測器彈窗：10 公里內有國家測站時顯示對照 PM2.5，太遠則不顯示',
+                cmp.withNat.includes('對照國家測站: 古亭（1.1 公里）PM2.5 12') && !cmp.without.includes('對照國家測站'), JSON.stringify(cmp));
+
             // 疊放順序：國家測站與微型感測器同座標，微型 marker 之後重新加入 (模擬輪播)，點擊仍要命中國家測站
             const pt = await page.evaluate(`(async () => {
                 map.closePopup();

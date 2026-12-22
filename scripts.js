@@ -420,16 +420,71 @@ function displayValue(rec) {
     return rec.val === null ? '無資料' : String(rec.val);
 }
 
-function buildPopup(rec) {
+function popupBox(titleText, lines) {
     const box = document.createElement('div');
     const title = document.createElement('strong');
-    title.textContent = rec.name;
+    title.textContent = titleText;
     box.appendChild(title);
-    for (const line of [`數值: ${displayValue(rec)}`, `等級: ${rec.level}`, `觀測: ${formatTW(rec.time)}`]) {
+    for (const line of lines) {
         box.appendChild(document.createElement('br'));
         box.appendChild(document.createTextNode(line));
     }
     return box;
+}
+
+function formatKm(m) {
+    const r = Math.round(m / 10) * 10;
+    return r < 1000 ? `${r} 公尺` : `${(m / 1000).toFixed(1)} 公里`;
+}
+
+// 最近的國家測站 (排除過期)；用來對照微型感測器與使用者位置。needPm25：只找有 PM2.5 數值的站
+function nearestNational(lat, lng, needPm25 = false) {
+    let best = null, bestD = Infinity;
+    const here = L.latLng(lat, lng);
+    for (const r of national.recs) {
+        if (r.level === '異常' || (needPm25 && r.val === null)) continue;
+        const d = here.distanceTo([r.lat, r.lng]);
+        if (d < bestD) { best = r; bestD = d; }
+    }
+    return best ? { rec: best, dist: bestD } : null;
+}
+
+// 使用者附近的空品摘要：半徑內「非異常」微型感測器的 PM2.5 中位數，加上最近的國家測站
+const NEARBY_RADIUS_M = 2000;
+function nearbySummary(lat, lng) {
+    const here = L.latLng(lat, lng);
+    const vals = [];
+    for (const r of stations.values()) {
+        if (r.level === '異常' || !Number.isFinite(r.lat) || !Number.isFinite(r.lng)) continue;
+        if (here.distanceTo([r.lat, r.lng]) <= NEARBY_RADIUS_M) vals.push(Number(r.val));
+    }
+    vals.sort((a, b) => a - b);
+    const n = vals.length;
+    const mid = n === 0 ? null : (n % 2 ? vals[(n - 1) / 2] : (vals[n / 2 - 1] + vals[n / 2]) / 2);
+    const median = mid === null ? null : Math.round(mid * 10) / 10;   // 顯示到小數一位
+    return { count: n, median, level: median === null ? null : getLevel(median), nat: nearestNational(lat, lng) };
+}
+
+function buildNearbyPopup(lat, lng) {
+    const s = nearbySummary(lat, lng);
+    const lines = [s.count > 0
+        ? `${NEARBY_RADIUS_M / 1000} 公里內微型感測器 ${s.count} 站，PM2.5 中位數 ${s.median}（${s.level}）`
+        : `${NEARBY_RADIUS_M / 1000} 公里內沒有即時的微型感測器`];
+    if (s.nat) {
+        const r = s.nat.rec;
+        lines.push(`最近國家測站：${r.name}（${formatKm(s.nat.dist)}）AQI ${r.aqi ?? '無資料'}，${r.level}`);
+        if (r.pollutant) lines.push(`主要污染物：${r.pollutant}`);
+    }
+    return popupBox('📍 你附近的空氣', lines);
+}
+
+function buildPopup(rec) {
+    const lines = [`數值: ${displayValue(rec)}`, `等級: ${rec.level}`, `觀測: ${formatTW(rec.time)}`];
+    const near = nearestNational(rec.lat, rec.lng, true);
+    if (near && near.dist <= 10000) {
+        lines.push(`對照國家測站: ${near.rec.name}（${formatKm(near.dist)}）PM2.5 ${displayValue(near.rec)}`);
+    }
+    return popupBox(rec.name, lines);
 }
 
 function createMarker(rec) {
@@ -969,44 +1024,55 @@ window.onload = () => {
         selectedQuality = e.target.value; applyFilters(true);
     };
     document.getElementById('national-check').onchange = () => drawNational();
-    // 修改後的定位邏輯 (整合至 v3.2.0)
-    document.getElementById('locate-btn').onclick = function() {
-        const btn = this;
-        btn.classList.add('searching'); // 啟動 CSS 雙層光圈
-        btn.innerHTML = '🛰️ 定位中';
+    // 定位：成功與失敗只會發生一個；監聽函式固定一份，每次點擊先清掉上次沒觸發的，避免重複點擊後累積
+    const locateBtn = document.getElementById('locate-btn');
+    function onLocationFound(e) {
+        map.off('locationerror', onLocationError);
+        locateBtn.classList.remove('searching');
+        locateBtn.innerHTML = '✅ 已定位';
+        addLog("✅ 衛星定位完成");
+
+        // 清除舊標記並新增科技標記
+        if (window.userMarker) map.removeLayer(window.userMarker);
+        const techIcon = L.divIcon({
+            className: 'tech-radar-marker',
+            html: '<div class="radar-center"></div><div class="radar-ring"></div>',
+            iconSize: [12, 12],
+            iconAnchor: [6, 6]
+        });
+        const { lat, lng } = e.latlng;
+        // 輪播會在 5 秒內把地圖移走並切換等級篩選：定位後暫停輪播、改回顯示所有等級，讓使用者看得到自己附近
+        const autoPlay = document.getElementById('auto-play-check');
+        if (autoPlay.checked) { autoPlay.checked = false; addLog('⏸️ 已暫停輪播，方便查看你附近的測站'); }
+        document.getElementById('play-status').innerText = '輪播暫停';
+        if (selectedQuality !== '所有') {
+            selectedQuality = '所有';
+            document.getElementById('quality-select').value = '所有';
+            applyFilters(false);   // 不運鏡，地圖留在使用者位置
+        }
+        window.userMarker = L.marker(e.latlng, { icon: techIcon }).addTo(map);
+        // 附近空品摘要：開啟時才計算，資料更新後再點一次標記就是最新
+        window.userMarker.bindPopup(() => buildNearbyPopup(lat, lng)).openPopup();
+
+        // 2秒後恢復按鈕文字，但保留標記
+        setTimeout(() => { locateBtn.innerHTML = '📍 定位'; }, 2000);
+    }
+    function onLocationError(err) {
+        map.off('locationfound', onLocationFound);
+        locateBtn.classList.remove('searching');
+        locateBtn.innerHTML = '❌ 失敗';
+        addLog(`❌ 定位失敗: ${err.message}`);
+        setTimeout(() => { locateBtn.innerHTML = '📍 定位'; }, 2000);
+    }
+    locateBtn.onclick = function() {
+        // 定位進行中忽略再點：避免前一次逾時失敗把後一次的成功監聽移掉
+        if (locateBtn.classList.contains('searching')) return;
+        locateBtn.classList.add('searching'); // 啟動 CSS 雙層光圈
+        locateBtn.innerHTML = '🛰️ 定位中';
         addLog("🛰️ 正在請求地理位置授權...");
-
+        map.off('locationfound', onLocationFound).off('locationerror', onLocationError);
+        map.once('locationfound', onLocationFound).once('locationerror', onLocationError);
         map.locate({ setView: true, maxZoom: 15, timeout: 10000 });
-
-        // 定位成功的處理
-        map.once('locationfound', (e) => {
-            btn.classList.remove('searching');
-            btn.innerHTML = '✅ 已定位';
-            addLog("✅ 衛星定位完成");
-
-            // 清除舊標記並新增科技標記
-            if (window.userMarker) map.removeLayer(window.userMarker);
-
-            const techIcon = L.divIcon({
-                className: 'tech-radar-marker',
-                html: '<div class="radar-center"></div><div class="radar-ring"></div>',
-                iconSize: [12, 12],
-                iconAnchor: [6, 6]
-            });
-
-            window.userMarker = L.marker(e.latlng, { icon: techIcon }).addTo(map);
-
-            // 2秒後恢復按鈕文字，但保留標記
-            setTimeout(() => { btn.innerHTML = '📍 定位'; }, 2000);
-        });
-
-        // 定位失敗的處理
-        map.once('locationerror', (err) => {
-            btn.classList.remove('searching');
-            btn.innerHTML = '❌ 失敗';
-            addLog(`❌ 定位失敗: ${err.message}`);
-            setTimeout(() => { btn.innerHTML = '📍 定位'; }, 2000);
-        });
     };
     document.getElementById('show-chart-btn').onclick = () => {
         document.getElementById('chart-floating-window').style.display = 'block';
