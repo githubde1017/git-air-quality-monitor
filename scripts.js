@@ -252,12 +252,13 @@ async function loadNational() {
                 name: String(s?.name ?? ''),
                 city: String(s?.county ?? ''),
                 status: String(s?.status ?? ''),
+                pollutant: String(s?.pollutant ?? ''),   // 舊版資料沒有此欄位：不顯示
                 aqi: s?.aqi === null || s?.aqi === undefined ? null : String(s.aqi),
                 val, time: t,
-                level: levelOf(val, t, now, NATIONAL_STALE_MS),
                 lat: Number(s?.lat), lng: Number(s?.lng)
             };
         }).filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng));
+        for (const r of national.recs) Object.assign(r, nationalLevel(r, now));
         national.latest = national.recs.reduce((a, r) => (r.time !== null && (a === null || r.time > a) ? r.time : a), null);
         national.ok = true;
         national.error = '';
@@ -274,7 +275,8 @@ function buildNationalPopup(rec) {
     title.textContent = `${rec.name}（環境部國家測站）`;
     box.appendChild(title);
     const lines = [`縣市: ${rec.city}`, `PM2.5: ${displayValue(rec)}`, `AQI: ${rec.aqi ?? '無資料'}${rec.status ? `（${rec.status}）` : ''}`,
-                   `等級: ${rec.level}`, `發布: ${formatTW(rec.time)}`];
+                   ...(rec.pollutant ? [`主要污染物: ${rec.pollutant}`] : []),
+                   `等級: ${rec.level}（依 ${rec.levelBasis}）`, `發布: ${formatTW(rec.time)}`];
     for (const line of lines) {
         box.appendChild(document.createElement('br'));
         box.appendChild(document.createTextNode(line));
@@ -661,6 +663,24 @@ function levelOf(raw, obsTime, now = Date.now(), limitMs = STALE_THRESHOLD_MS) {
     return getLevel(val);
 }
 
+// 國家測站等級：依環境部 AQI (0–50 良好、51–100 普通、101–150 不良、151 以上危害，
+// 不良對應官方「對敏感族群不健康」，危害合併官方 151 以上各級)；
+// 沒有 AQI (如設備維護) 時退回 PM2.5 門檻；過期一律異常
+function aqiLevel(aqi) {
+    if (aqi <= 50) return '良好';
+    if (aqi <= 100) return '普通';
+    if (aqi <= 150) return '不良';
+    return '危害';
+}
+
+function nationalLevel(rec, now = Date.now()) {
+    const aqi = rec.aqi === null || rec.aqi === undefined || rec.aqi === '' ? NaN : Number(rec.aqi);
+    if (Number.isFinite(aqi) && aqi >= 0) {
+        return { level: isStale(rec.time, now, NATIONAL_STALE_MS) ? '異常' : aqiLevel(aqi), levelBasis: 'AQI' };
+    }
+    return { level: levelOf(rec.val, rec.time, now, NATIONAL_STALE_MS), levelBasis: 'PM2.5，無 AQI' };
+}
+
 // 頁面長時間開著時，資料會隨時間變過期：定期重算等級 (不重新抓取)
 const STALE_RECHECK_MS = 60 * 1000;
 function recheckStaleness() {
@@ -668,8 +688,8 @@ function recheckStaleness() {
     const now = Date.now();
     let natChanged = false;
     for (const rec of national.recs) {
-        const lv = levelOf(rec.val, rec.time, now, NATIONAL_STALE_MS);
-        if (lv !== rec.level) { rec.level = lv; natChanged = true; }
+        const nl = nationalLevel(rec, now);
+        if (nl.level !== rec.level) { Object.assign(rec, nl); natChanged = true; }
     }
     if (natChanged) drawNational();
     if (stations.size === 0) { updateFreshness(); return; }
