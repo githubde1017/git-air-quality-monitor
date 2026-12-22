@@ -128,6 +128,14 @@ try {
             check('fetch-moenv：台灣時間轉 UTC、空字串 PM2.5 為 null、大寫欄位名也讀得到',
                 byId['13']?.time === '2026-12-12T07:00:00.000Z' && byId['58']?.pm25 === null && byId['47']?.pm25 === 80 && byId['47']?.time === '2026-12-12T07:00:00.000Z' && byId['47']?.name === '臺南',
                 JSON.stringify([byId['13'], byId['58'], byId['47']]));
+            {
+                const fxRaw = JSON.parse(await readFile(path.join(ROOT, fx), 'utf8'));
+                const later = { ...fxRaw.records[0], aqi: '99', publishtime: '2026/12/12 16:00:00' };
+                const d = normalize({ records: [...fxRaw.records, ...fxRaw.records, later] });
+                const g = d.stations.find(s => s.id === '13');
+                check('fetch-moenv：同一站重複出現時去重，保留發布時間較新的 (2026-12-23 API 整批重複)',
+                    d.stations.length === 5 && g?.aqi === 99 && g.time === '2026-12-12T08:00:00.000Z', `${d.stations.length} 站, 古亭 aqi=${g?.aqi}`);
+            }
             check('fetch-moenv：保留主要污染物 (大寫欄位亦可，空值為空字串)',
                 byId['6']?.pollutant === '細懸浮微粒' && byId['47']?.pollutant === '細懸浮微粒' && byId['13']?.pollutant === '',
                 JSON.stringify([byId['6']?.pollutant, byId['47']?.pollutant, byId['13']?.pollutant]));
@@ -486,6 +494,12 @@ try {
             check('國家測站資料網址依 GitHub Pages 網址推出 repo (改名、fork 免改程式)，其他網域用預設',
                 JSON.stringify(repos) === JSON.stringify(['githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor', 'someone/my-fork', 'githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor']), JSON.stringify(repos));
             check('國家測站：狀態列顯示站數與發布時間 (台灣時間)', v.info === '環境部國家測站：5 站，發布時間 2026/12/12 15:30', v.info);
+            // 資料分支本身含重複站 (舊版工具產生)：網頁端也要去重
+            const dd = await page.evaluate(`(async () => { const orig = window.fetch; const doc = ${JSON.stringify((() => { const d = natDoc(NAT_FRESH); d.stations = [...d.stations, ...d.stations]; return d; })())};
+                window.fetch = async (u, o) => String(u).includes('moenv-stations.json') ? new Response(JSON.stringify(doc), { headers: { 'Content-Type': 'application/json' } }) : orig(u, o);
+                await loadNational(); drawNational(); window.fetch = orig;
+                return { recs: national.recs.length, layers: nationalLayer.getLayers().length, info: nationalSummary() }; })()`);
+            check('國家測站：資料重複時網頁端去重，站數與圖層都是 5', dd.recs === 5 && dd.layers === 5 && dd.info.startsWith('環境部國家測站：5 站'), JSON.stringify(dd));
             check('國家測站不混入微型感測器的測站數、縣市下拉、清單與統計圖', v.iot === 8 && v.iotMarkers === 8 && !v.cities.includes('花蓮縣') && !v.cities.includes('臺南市') && !v.cards && v.chart === 8, JSON.stringify(v));
 
             // 篩選「異常」只影響微型感測器
