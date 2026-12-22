@@ -71,6 +71,7 @@ button:hover { opacity: 0.9; transform: translateY(-1px); }
 .legend-item { display: flex; align-items: center; font-size: 12px; margin-bottom: 4px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; }
 .green { background: #28a745; } .yellow { background: #ffc107; } .orange { background: #fd7e14; } .red { background: #dc3545; } .gray { background: #6c757d; }
+.legend-note { display: block; font-size: 11px; color: #555; line-height: 1.4; }
 .dot.national { width: 12px; height: 12px; background: #fff; border: 3px solid #111; box-sizing: border-box; }
 .national-toggle { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: #333; cursor: pointer; }
 

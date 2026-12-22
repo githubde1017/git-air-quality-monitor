@@ -128,6 +128,9 @@ try {
             check('fetch-moenv：台灣時間轉 UTC、空字串 PM2.5 為 null、大寫欄位名也讀得到',
                 byId['13']?.time === '2026-12-12T07:00:00.000Z' && byId['58']?.pm25 === null && byId['47']?.pm25 === 80 && byId['47']?.time === '2026-12-12T07:00:00.000Z' && byId['47']?.name === '臺南',
                 JSON.stringify([byId['13'], byId['58'], byId['47']]));
+            check('fetch-moenv：保留主要污染物 (大寫欄位亦可，空值為空字串)',
+                byId['6']?.pollutant === '細懸浮微粒' && byId['47']?.pollutant === '細懸浮微粒' && byId['13']?.pollutant === '',
+                JSON.stringify([byId['6']?.pollutant, byId['47']?.pollutant, byId['13']?.pollutant]));
             // 2026-12-16 真實 API 回應 (最外層直接是陣列，84 站)：預設門檻下要全部解析
             const outR = path.join(tmp, 'real.json');
             const rr = await run(['--input', 'tests/fixtures/moenv-aqx_p_432-real-20261216.json', '--out', outR]);
@@ -396,7 +399,17 @@ try {
                 cities: [...document.getElementById('city-select').options].map(o => o.value),
                 cards: [...document.querySelectorAll('.station-card')].some(c => c.textContent.includes('古亭')),
                 chart: (() => { document.getElementById('show-chart-btn').click(); return Chart.getChart('station-chart').data.datasets[0].data.reduce((a, b) => a + b, 0); })() })`);
-            check('國家測站：畫出 5 個黑框大圓，等級依 PM2.5 判定 (缺值為異常)', v.layers === 5 && JSON.stringify(v.levels) === JSON.stringify(NAT_EXPECTED), JSON.stringify(v.levels));
+            check('國家測站：畫出 5 個黑框大圓，等級依 AQI 判定 (AQI 與 PM2.5 皆缺為異常)', v.layers === 5 && JSON.stringify(v.levels) === JSON.stringify(NAT_EXPECTED), JSON.stringify(v.levels));
+            // AQI 與 PM2.5 分級不同時以 AQI 為準 (2026-12-22 大同站 PM2.5 7、AQI 53 普通卻畫綠色)
+            const lv = await page.evaluate(`(() => { const t = Date.now(); const f = (aqi, val, time = t) => { const r = nationalLevel({ aqi, val, time }, t); return r.level + '/' + r.levelBasis; };
+                return [f('53', 7), f('50', 7), f('100', 80), f('101', 7), f('150', 7), f('151', 7), f('320', 7), f(null, 40), f('', 7), f(null, null), f('53', 7, t - 4 * 3600000), f('-1', 7)]; })()`);
+            check('國家測站等級：依 AQI 50／100／150 分界，無 AQI 退回 PM2.5，過期為異常',
+                JSON.stringify(lv) === JSON.stringify(['普通/AQI', '良好/AQI', '普通/AQI', '不良/AQI', '不良/AQI', '危害/AQI', '危害/AQI',
+                    '普通/PM2.5，無 AQI', '良好/PM2.5，無 AQI', '異常/PM2.5，無 AQI', '異常/AQI', '良好/PM2.5，無 AQI']), JSON.stringify(lv));
+            // 定期重算也要依 AQI：AQI 53、PM2.5 5 的站重算後應為普通 (若退回 PM2.5 會變良好)
+            const rc = await page.evaluate(`(() => { const r = national.recs.find(x => x.id === 'moenv-63'); const before = r.level; r.aqi = '53';
+                recheckStaleness(); const out = { before, after: r.level, basis: r.levelBasis, fill: r.marker.options.fillColor }; r.aqi = '20'; recheckStaleness(); return out; })()`);
+            check('國家測站定期重算依 AQI：AQI 53／PM2.5 5 由良好改為普通並重畫黃色', rc.before === '良好' && rc.after === '普通' && rc.basis === 'AQI' && rc.fill === '#ffc107', JSON.stringify(rc));
             const repos = await page.evaluate(`[
                 nationalRepo({ hostname: 'githubde1017.github.io', pathname: '/git-air-quality-monitor/' }),
                 nationalRepo({ hostname: 'githubde1017.github.io', pathname: '/git-air-quality-monitor/index.html' }),
@@ -423,7 +436,46 @@ try {
             await page.evaluate(`national.recs.find(r => r.id === 'moenv-63').marker.openPopup(); true`);
             await new Promise(r => setTimeout(r, 600));
             const x = await page.evaluate(`({ xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img').length, text: document.querySelector('.leaflet-popup-content')?.textContent || '' })`);
-            check('國家測站彈窗：名稱含 <img onerror> 以純文字顯示，並標示來源與 AQI', x.xss === undefined && x.imgs === 0 && x.text.includes('<img src=z') && x.text.includes('環境部國家測站') && x.text.includes('AQI: 20（良好）'), JSON.stringify(x));
+            check('國家測站彈窗：名稱含 <img onerror> 以純文字顯示，並標示來源與 AQI', x.xss === undefined && x.imgs === 0 && x.text.includes('<img src=z') && x.text.includes('環境部國家測站') && x.text.includes('AQI: 20（良好）') && x.text.includes('等級: 良好（依 AQI）') && !x.text.includes('主要污染物'), JSON.stringify(x));
+            await page.evaluate(`national.recs.find(r => r.id === 'moenv-6').marker.openPopup(); true`);
+            await new Promise(r => setTimeout(r, 600));
+            const pol = await page.evaluate(`document.querySelector('.leaflet-popup-content')?.textContent || ''`);
+            check('國家測站彈窗：有主要污染物時顯示', pol.includes('主要污染物: 細懸浮微粒') && pol.includes('等級: 普通（依 AQI）'), pol);
+
+            // 定位後的附近空品摘要 (假定位：不呼叫瀏覽器 geolocation)
+            const near = await page.evaluate(`(async () => {
+                map.closePopup(); map.locate = () => map;
+                document.getElementById('auto-play-check').checked = true; selectedQuality = '不良'; document.getElementById('quality-select').value = '不良'; applyFilters(false);   // 模擬輪播進行中
+                const btn = document.getElementById('locate-btn'); btn.click(); btn.click(); btn.click();
+                const listeners = [(map._events.locationfound || []).length, (map._events.locationerror || []).length];
+                map.fire('locationfound', { latlng: L.latLng(24.015, 121.015) });
+                await new Promise(r => setTimeout(r, 300));
+                const text = document.querySelector('.leaflet-popup-content')?.textContent || '';
+                const after = [(map._events.locationfound || []).length, (map._events.locationerror || []).length];
+                return { listeners, after, text, xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img').length,
+                    play: document.getElementById('auto-play-check').checked, q: selectedQuality, qs: document.getElementById('quality-select').value, onMap: stations.get(1).onMap };
+            })()`);
+            check('定位後暫停輪播、品質篩選改回「所有」，附近測站顯示在地圖上', near.play === false && near.q === '所有' && near.qs === '所有' && near.onMap === true, JSON.stringify({ play: near.play, q: near.q, qs: near.qs, onMap: near.onMap }));
+            check('定位：重複點擊不累積監聽，成功後兩種監聽都清掉', JSON.stringify(near.listeners) === '[1,1]' && JSON.stringify(near.after) === '[0,0]', JSON.stringify([near.listeners, near.after]));
+            check('定位後彈出附近空品：2 公里內非異常微型感測器中位數 (排除過期) 與最近國家測站',
+                near.text.includes('你附近的空氣') && near.text.includes('2 公里內微型感測器 2 站，PM2.5 中位數 30（良好）')
+                && near.text.includes('最近國家測站：<img src=z') && near.text.includes('AQI 20，良好') && near.xss === undefined && near.imgs === 0, near.text);
+
+            // 微型感測器彈窗：10 公里內有國家測站時列出對照
+            const cmp = await page.evaluate(`(async () => {
+                map.closePopup();
+                const qs = document.getElementById('quality-select'); qs.value = '所有'; qs.dispatchEvent(new Event('change'));   // 前面的測試留下「異常」篩選
+                const iot = stations.get(1); const nat = national.recs.find(r => r.id === 'moenv-13');
+                const orig = [nat.lat, nat.lng]; nat.lat = iot.lat + 0.01; nat.lng = iot.lng;
+                iot.marker.openPopup(); await new Promise(r => setTimeout(r, 300));
+                const withNat = document.querySelector('.leaflet-popup-content')?.textContent || '';
+                map.closePopup(); [nat.lat, nat.lng] = orig;
+                iot.marker.openPopup(); await new Promise(r => setTimeout(r, 300));
+                const without = document.querySelector('.leaflet-popup-content')?.textContent || '';
+                map.closePopup(); return { withNat, without };
+            })()`);
+            check('微型感測器彈窗：10 公里內有國家測站時顯示對照 PM2.5，太遠則不顯示',
+                cmp.withNat.includes('對照國家測站: 古亭（1.1 公里）PM2.5 12') && !cmp.without.includes('對照國家測站'), JSON.stringify(cmp));
 
             // 疊放順序：國家測站與微型感測器同座標，微型 marker 之後重新加入 (模擬輪播)，點擊仍要命中國家測站
             const pt = await page.evaluate(`(async () => {

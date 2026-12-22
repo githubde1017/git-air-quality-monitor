@@ -71,6 +71,7 @@ export function normalize(raw) {
             pm25: num(r['pm2.5']),
             aqi: num(r.aqi),
             status: String(r.status ?? ''),
+            pollutant: String(r.pollutant ?? ''),
             time: new Date(time).toISOString(),
             lat, lng
         });
