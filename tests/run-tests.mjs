@@ -747,7 +747,8 @@ try {
         const snap = async tz => {
             const p = await openPage(MIXED, { closeModal: false, timezone: tz });
             const out = [];
-            for (const iso of instants) out.push(await p.evaluate(`(() => { __setNow(Date.parse(${JSON.stringify(iso)})); updateClocks();
+            // 取樣點加 0.5 秒：剛好落在整分整秒時，__setNow 到 updateClocks 之間幾毫秒就會讓倒數跨過分鐘界線 (CI 曾因此 30 分 vs 29 分偶發失敗)
+            for (const iso of instants) out.push(await p.evaluate(`(() => { __setNow(Date.parse(${JSON.stringify(iso)}) + 500); updateClocks();
                 return [document.getElementById('side-time').textContent, document.getElementById('lunar-info').textContent,
                         document.getElementById('countdown-timer').textContent.replace(/\\d+秒/, ''), document.getElementById('dynamic-greeting').textContent].join(' / '); })()`));
             const tzNow = await p.evaluate(`Intl.DateTimeFormat().resolvedOptions().timeZone`);
