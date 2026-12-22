@@ -116,7 +116,8 @@ const NATIONAL_URL = `https://raw.githubusercontent.com/${nationalRepo()}/moenv-
 // 國家測站每小時發布，再加上排程與 CDN 快取延遲，門檻放寬為 3 小時
 const NATIONAL_STALE_MS = 3 * 60 * 60 * 1000;
 
-const FETCH_TIMEOUT_MS = 30000;   // 單頁逾時，避免卡住整個同步
+// 單頁逾時，避免卡住整個同步。2026-12-22 實測資料源單頁約 25～27 秒，30 秒太接近會頻繁逾時重試 (重試時伺服器端查詢多半仍在跑，反而加重負擔)
+const FETCH_TIMEOUT_MS = 60000;
 let syncPromise = null;           // 同步進行中的 Promise；有值時忽略新的更新請求
 
 // 同一時間只允許一條同步：進行中再按「更新」會被忽略，不會產生第二條抓取
@@ -165,11 +166,19 @@ async function fetchPageWithRetry(url, pageNo) {
     }
 }
 
+// 分頁並行：第 1 頁帶 $count=true 取得總數，其餘頁以 $skip 直接指定、同時抓 PARALLEL_PAGES 頁。
+// 實測 (2026-12-22) 單頁約 25 秒，3 頁並行仍約 25 秒；並行數只用實測過的 3。
+// 第 1 頁沒有總數、筆數不是整頁 (伺服器改了每頁上限) 或總數異常時，退回原本依 @iot.nextLink 逐頁抓。
+const PAGE_SIZE = 1000;
+const PARALLEL_PAGES = 3;
+const MAX_PAGES = 50;   // 總數異常時不爆量發請求
+const pageUrl = skip => `${API_URL}&$orderby=%40iot.id%20asc&$skip=${skip}`;
+
 async function runSync() {
     addLog("🌐 啟動 IoT 大數據串接...");
     const nationalDone = fetchNational();   // 與微型感測器並行；本身不會拋錯
     const gen = ++syncGen;
-    let nextURL = API_URL;
+    let nextURL = `${API_URL}&$count=true`;
     let received = 0;
     let page = 1;
     let microError = null;
@@ -177,6 +186,61 @@ async function runSync() {
     updateNextSyncLabel();
 
     try {
+        // 第 1 頁 (含總數)
+        const first = await fetchPageWithRetry(nextURL, 1);
+        const firstData = Array.isArray(first.value) ? first.value : [];
+        received += firstData.length;
+        nextURL = first['@iot.nextLink'] || null;
+        ingestPage(firstData, gen);
+        const total = Number(first['@iot.count']);
+        const parallelOk = Number.isInteger(total) && total > PAGE_SIZE && nextURL && firstData.length === PAGE_SIZE
+            && Math.ceil(total / PAGE_SIZE) <= MAX_PAGES;
+        const pages = parallelOk ? Math.ceil(total / PAGE_SIZE) : 1;
+        const workers = Math.min(PARALLEL_PAGES, pages - 1);
+        addLog(`📡 第 1 頁同步完成 (累計 ${received} 站${pages > 1 ? `，共 ${pages} 頁，${workers} 頁並行` : ''})...`);
+        page = 2;
+
+        if (pages > 1) {
+            const firstNext = nextURL;
+            const skips = [];
+            for (let p = 2; p <= pages; p++) skips.push((p - 1) * PAGE_SIZE);
+            const failed = [];
+            let firstErr = null, done = 1, lastNext = null, cursor = 0, anyRetryable = false;
+            const worker = async () => {
+                while (cursor < skips.length) {
+                    const skip = skips[cursor++];
+                    const pageNo = skip / PAGE_SIZE + 1;
+                    try {
+                        const json = await fetchPageWithRetry(pageUrl(skip), pageNo);
+                        const data = Array.isArray(json.value) ? json.value : [];
+                        received += data.length;
+                        ingestPage(data, gen);
+                        if (skip === skips[skips.length - 1]) lastNext = json['@iot.nextLink'] || null;
+                        done++;
+                        addLog(`📡 第 ${pageNo} 頁同步完成 (${done}/${pages} 頁，累計 ${received} 站)...`);
+                    } catch (e) {
+                        failed.push(pageNo);
+                        if (!firstErr) firstErr = e;
+                        if (e.retryable !== false) anyRetryable = true;
+                    }
+                }
+            };
+            await Promise.all(Array.from({ length: workers }, worker));
+            if (firstErr && failed.length === skips.length && !anyRetryable) {
+                // 並行頁全部被拒 (4xx，例如伺服器不再接受 $skip／$orderby)：退回依 nextLink 逐頁抓
+                addLog(`↩️ 並行抓取不被接受（${firstErr.message}），改為逐頁抓取`);
+                nextURL = firstNext;
+                page = 2;
+            } else if (firstErr) {
+                page = failed.sort((a, b) => a - b).join('、');   // 給 catch 的訊息用
+                throw firstErr;
+            } else {
+                // 抓取期間測站變多：最後一頁仍有下一頁時，接著逐頁抓完
+                nextURL = lastNext;
+                page = pages + 1;
+            }
+        }
+
         while (nextURL) {
             const json = await fetchPageWithRetry(nextURL, page);
             const newData = Array.isArray(json.value) ? json.value : [];

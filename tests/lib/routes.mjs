@@ -65,13 +65,14 @@ export function makeRouter(apiHandler, nationalHandler = EMPTY_NATIONAL) {
     };
 }
 
-// 依 $skip 對應分頁的 API 回應
-export function pagedApi(pages, { delay = 0, onRequest } = {}) {
+// 依 $skip 對應分頁的 API 回應；count 有值且請求帶 $count=true 時加上 @iot.count (模擬真實 API，用於並行分頁)
+export function pagedApi(pages, { delay = 0, onRequest, count } = {}) {
     return (u) => {
         const skip = Number(u.searchParams.get('$skip') || 0);
         onRequest?.(u.toString(), skip);
         const idx = pages.findIndex(p => p.skip === skip);
         if (idx < 0) return { status: 404, body: '{}', delay };
-        return { body: JSON.stringify(pages[idx].json), headers: { 'Content-Type': 'application/json' }, delay };
+        const json = count !== undefined && u.searchParams.get('$count') === 'true' ? { '@iot.count': count, ...pages[idx].json } : pages[idx].json;
+        return { body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' }, delay };
     };
 }

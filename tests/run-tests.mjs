@@ -359,6 +359,72 @@ try {
         await page.close();
     }
 
+    // ---------- 2e. 分頁並行 (第 1 頁回傳 @iot.count 時) ----------
+    {
+        // 第 1 頁是整頁 1000 站 (並行的前提)，第 2～5 頁各 2 站，總數 4500；
+        // 除最後一頁外都有 nextLink：並行時只用第 5 頁的 (抓取期間測站變多 → 接著抓第 6 頁)，退回逐頁時整條串起來
+        const FULL = Array.from({ length: 1000 }, (_, k) => item(10000 + k, `F${k}`, '新竹市', 15, FRESH, [120.9 + k * 1e-4, 24.8]));
+        const PAR = [0, 1000, 2000, 3000, 4000, 5000].map((skip, i) => ({ skip, json: {
+            value: skip === 0 ? FULL : [item(100 + i * 2, `P${i}a`, '台北市', 10, FRESH), item(101 + i * 2, `P${i}b`, '台北市', 20, FRESH)],
+            ...(skip < 5000 ? { '@iot.nextLink': `${API}?$top=1000&$skip=${skip + 1000}` } : {}) } }));
+        const starts = {}; const urls = [];
+        let fail = null, rejectOrderby = false;
+        const handler = (u) => {
+            const skip = Number(u.searchParams.get('$skip') || 0);
+            (starts[skip] ||= []).push(Date.now()); urls.push(u.toString());
+            if (skip === fail) return { status: 503, body: 'busy' };
+            if (rejectOrderby && u.searchParams.has('$skip') && u.searchParams.has('$orderby')) return { status: 400, body: 'bad request' };
+            return pagedApi(PAR, { delay: 500, count: 4500 })(u);
+        };
+        const page = await browser.newPage();
+        await page.setViewport(1366, 768);
+        await page.setRouter(makeRouter(handler));
+        await page.addInitScript(CLOCK_INIT);
+        await page.goto(server.url);
+        await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
+        await page.waitFor(DONE, { timeout: 20000 });
+        const v = await page.evaluate(`({ size: stations.size, markers: markersLayer.getLayers().length, log: document.getElementById('station-status-summary').textContent })`);
+        const par = [1000, 2000, 3000].map(s => starts[s]?.[0]);
+        const spread = Math.max(...par) - Math.min(...par);
+        check('分頁並行：取得總數後第 2～4 頁同時發出 (3 並行)，第 5 頁等空出位置，第 6 頁 (nextLink) 最後接著抓，1010 站全到',
+            v.size === 1010 && v.markers === 1010 && par.every(Boolean) && spread < 300 && starts[4000]?.[0] >= Math.max(...par) + 400
+                && starts[5000]?.[0] >= starts[4000][0] + 400,
+            `spread=${spread}ms, p5=${starts[4000]?.[0] - Math.max(...par)}ms, ${JSON.stringify(v)}`);
+        check('分頁並行：第 1 頁帶 $count=true，其餘頁指定 $orderby=@iot.id asc 與 $skip',
+            /\$count=true/.test(urls[0]) && urls.filter(x => /\$skip=(1000|2000|3000|4000)/.test(x)).every(x => /\$orderby=%40iot\.id%20asc/.test(x)), urls.slice(0, 2).join(' | '));
+
+        // 第 3 頁一直失敗：其他頁照樣抓完，第 3 頁上一輪的站 (P2a、P2b) 也保留，狀態顯示部分完成與失敗頁碼
+        fail = 2000;
+        await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
+        await page.waitFor(`syncPromise === null && /部分完成/.test(document.getElementById('station-status-summary').textContent)`, { timeout: 30000 });
+        const f = await page.evaluate(`({ size: stations.size, kept: [104, 105].every(id => stations.has(id)), log: document.getElementById('station-status-summary').textContent })`);
+        check('分頁並行：第 3 頁重試後仍失敗，其餘頁照抓、上一輪的站不被移除，顯示「第 3 頁」部分完成', f.size === 1010 && f.kept && f.log.includes('第 3 頁') && starts[2000].length >= 5, JSON.stringify(f));
+
+        // 伺服器不接受 $orderby (400)：並行頁全被拒，退回依 nextLink 逐頁抓，仍完整
+        fail = null; rejectOrderby = true; urls.length = 0;
+        await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
+        await page.waitFor(DONE, { timeout: 30000 });
+        const fb = await page.evaluate(`({ size: stations.size, log: document.getElementById('station-status-summary').textContent })`);
+        const seqUrls = urls.filter(x => !x.includes('%40iot.id%20asc'));   // 基底網址的 $expand 內本來就有 $orderby，以並行頁專用的排序參數區分
+        check('分頁並行：並行頁全部 4xx 時退回逐頁抓取並完整同步', fb.size === 1010 && seqUrls.length === 6, `${JSON.stringify(fb)}, seq=${seqUrls.length}`);
+        const errs = page.errors.filter(e => !/status of (503|400)/.test(e));
+        check('分頁並行：除了模擬的 503／400 之外沒有 console error', errs.length === 0, errs.join(' | '));
+        await page.close();
+
+        // 有總數但第 1 頁不是整頁 (伺服器每頁上限改變)：不並行，依 nextLink 逐頁抓
+        const reqs = [];
+        const p2 = await browser.newPage();
+        await p2.setViewport(1366, 768);
+        await p2.setRouter(makeRouter(pagedApi(MIXED, { count: 8, onRequest: x => reqs.push(x) })));
+        await p2.addInitScript(CLOCK_INIT);
+        await p2.goto(server.url);
+        await p2.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
+        await p2.waitFor(DONE, { timeout: 20000 });
+        const n2 = await p2.evaluate(`stations.size`);
+        check('分頁並行：第 1 頁不是整頁 1000 筆時不並行 (避免漏站)，逐頁抓完', n2 === 8 && reqs.length === 2 && !reqs.some(x => x.includes('%40iot.id%20asc')), `stations=${n2}, reqs=${reqs.length}`);
+        await p2.close();
+    }
+
     // ---------- 3. 整批過期警示 ----------
     {
         const page = await openPage(ALL_STALE);
