@@ -56,3 +56,10 @@ date,commit,metric,value,command
 2026-12-16,newyear,functional_tests_passed,114/114,node tests/run-tests.mjs
 2026-12-22,national-aqi-level,functional_tests_passed,125/125,node tests/run-tests.mjs
 2026-12-22,national-aqi-level,nearby_summary_ms,1,browser: nearbySummary over 10983 stations
+2026-12-22,parallel-pages,functional_tests_passed,129/129,node tests/run-tests.mjs
+2026-12-22,parallel-pages,real_api_load_ms_desktop,72279,node tests/real-api.mjs 20261222par
+2026-12-22,parallel-pages,real_api_load_ms_mobile,172537,node tests/real-api.mjs 20261222par
+2026-12-22,c2e7ef1,real_api_load_ms_desktop,>240000 (timeout),node tests/real-api.mjs 20261222seq
+2026-12-22,parallel-pages-3,functional_tests_passed,131/131,node tests/run-tests.mjs
+2026-12-22,parallel-pages-3,real_api_load_ms_desktop,118788,node tests/real-api.mjs 20261222par
+2026-12-22,parallel-pages-3,real_api_load_ms_mobile,127544,node tests/real-api.mjs 20261222par
