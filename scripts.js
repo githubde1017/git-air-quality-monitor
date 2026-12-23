@@ -24,7 +24,8 @@ const TW_TIME_FMT = new Intl.DateTimeFormat('zh-TW', {
 // --- 1. 地圖初始化 (立即執行) ---
 // 上萬個點改用 Canvas 繪製 (preferCanvas + 共用 renderer)，避免上萬個 SVG 節點
 const canvasRenderer = L.canvas({ padding: 0.5 });
-const map = L.map('map', { zoomControl: false, tap: true, preferCanvas: true, renderer: canvasRenderer }).setView([23.6, 121.0], 7);
+const DEFAULT_VIEW = { center: [23.6, 121.0], zoom: 7 };   // 台灣全圖；定位被拒時回到這裡
+const map = L.map('map', { zoomControl: false, tap: true, preferCanvas: true, renderer: canvasRenderer }).setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
 // OSM 圖磚使用政策：須標示出處；官方建議用不帶子網域的 tile.openstreetmap.org
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
@@ -183,6 +184,7 @@ async function runSync() {
     let page = 1;
     let microError = null;
     nextSyncAt = null;
+    syncReceived = 0;
     updateNextSyncLabel();
 
     try {
@@ -192,6 +194,7 @@ async function runSync() {
         received += firstData.length;
         nextURL = first['@iot.nextLink'] || null;
         ingestPage(firstData, gen);
+        pageDone(received);
         const total = Number(first['@iot.count']);
         const parallelOk = Number.isInteger(total) && total > PAGE_SIZE && nextURL && firstData.length === PAGE_SIZE
             && Math.ceil(total / PAGE_SIZE) <= MAX_PAGES;
@@ -215,6 +218,7 @@ async function runSync() {
                         const data = Array.isArray(json.value) ? json.value : [];
                         received += data.length;
                         ingestPage(data, gen);
+                        pageDone(received);
                         if (skip === skips[skips.length - 1]) lastNext = json['@iot.nextLink'] || null;
                         done++;
                         addLog(`📡 第 ${pageNo} 頁同步完成 (${done}/${pages} 頁，累計 ${received} 站)...`);
@@ -249,6 +253,7 @@ async function runSync() {
 
             // 每一頁只把新資料加上地圖／清單，不清空重畫
             ingestPage(newData, gen);
+            pageDone(received);
             addLog(`📡 第 ${page} 頁同步完成 (累計 ${received} 站)...`);
             page++;
         }
@@ -278,6 +283,7 @@ async function runSync() {
             addLog(`⚠️ 微型感測器資料源無回應（${microError}），目前顯示環境部國家測站 ${national.recs.length} 站`);
         }
         scheduleNextSync();
+        updateFreshness();   // 同步結束：「同步中…」改回時間或「無」，並判斷過期警示
     }
 }
 
@@ -396,6 +402,15 @@ const AUTO_SYNC_MS = 10 * 60 * 1000;
 const AUTO_SYNC_CHECK_MS = 30 * 1000;
 const HM_FMT = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 let nextSyncAt = null;
+let syncReceived = 0;   // 本輪同步已取得的微型感測器筆數 (顯示進度用)
+
+// 每頁抓完就更新「資料最新時間」與進度：手機上整輪同步可能要 2～3 分鐘，
+// 原本要等全部頁抓完才更新，期間一直顯示「無」(2026-12-23 iPhone 回報)
+function pageDone(received) {
+    syncReceived = received;
+    updateFreshness();
+    updateNextSyncLabel();
+}
 
 function scheduleNextSync() {
     nextSyncAt = Date.now() + AUTO_SYNC_MS;
@@ -406,7 +421,7 @@ function updateNextSyncLabel() {
     const el = document.getElementById('next-sync');
     if (!el) return;
     el.textContent = nextSyncAt === null
-        ?'下次自動更新：同步中…'
+        ? `下次自動更新：同步中…${syncReceived > 0 ? `（已取得 ${syncReceived} 筆）` : ''}`
         : `下次自動更新：${HM_FMT.format(new Date(nextSyncAt))}（台灣時間，每 ${AUTO_SYNC_MS / 60000} 分鐘）`;
 }
 
@@ -714,6 +729,16 @@ function handleAutoPlay() {
     playTimer = setInterval(autoPlayStep, 5000); // 每 5 秒切換
 }
 
+// 暫停輪播 (輪播每 5 秒會運鏡移動地圖)；原本開著且有給原因才寫狀態列。回傳原本是否開著
+function pauseAutoPlay(reason) {
+    const check = document.getElementById('auto-play-check');
+    const was = check.checked;
+    check.checked = false;
+    document.getElementById('play-status').innerText = '輪播暫停';
+    if (was && reason) addLog(`⏸️ ${reason}`);
+    return was;
+}
+
 // 目前縣市篩選下，各等級可畫在地圖上的測站數
 function levelCountsForCity() {
     const counts = Object.fromEntries(qualityLevels.map(l => [l, 0]));
@@ -841,12 +866,16 @@ function updateFreshness() {
     for (const rec of stations.values()) {
         if (rec.time !== null && (latest === null || rec.time > latest)) latest = rec.time;
     }
+    // nextSyncAt 為 null 表示同步進行中 (每輪結束才排下一次)
+    const syncing = nextSyncAt === null;
     const infoEl = document.getElementById('data-freshness');
-    if (infoEl) infoEl.textContent = `資料最新時間：${formatTW(latest)}（台灣時間）`;
+    // 第一輪還沒拿到任何微型感測器：國家測站先回來時顯示「同步中…」而不是「無」
+    if (infoEl) infoEl.textContent = latest === null && stations.size === 0 && syncing ? '資料最新時間：同步中…' : `資料最新時間：${formatTW(latest)}（台灣時間）`;
     const natEl = document.getElementById('national-info');
     if (natEl) natEl.textContent = nationalSummary();
     const banner = document.getElementById('stale-banner');
-    if (banner) {
+    // 同步途中先回來的頁可能剛好都是過期站：同步中只會收起警示、不新顯示，等整輪結束再判斷
+    if (banner && !(syncing && banner.style.display !== 'block' && stations.size > 0 && isStale(latest))) {
         const allStale = stations.size > 0 && isStale(latest);
         const natFresh = national.recs.length > 0 && !isStale(national.latest, Date.now(), NATIONAL_STALE_MS);
         banner.textContent = !allStale ? ''
@@ -861,12 +890,14 @@ function getColor(l) {
     return {'良好':'#28a745','普通':'#ffc107','不良':'#fd7e14','危害':'#dc3545','異常':'#6c757d'}[l];
 }
 
-function addLog(msg) {
+// 狀態列只顯示最新一條。pinMs：這則要留在畫面上的時間 (毫秒)，期間的新訊息接在它下面，
+// 不會把它蓋掉 (例如定位被拒的說明，否則同步中每頁的進度訊息幾秒內就蓋過去)
+let pinnedLog = null;
+function addLog(msg, pinMs = 0) {
     const el = document.getElementById('station-status-summary');
-    if (el) {
-        el.innerText = msg; // 顯示最新一條狀態
-        // 若要保留歷史紀錄可改為 el.innerText += '\n' + msg;
-    }
+    if (pinMs > 0) pinnedLog = { msg, until: Date.now() + pinMs };
+    else if (pinnedLog && Date.now() >= pinnedLog.until) pinnedLog = null;
+    if (el) el.innerText = pinnedLog && pinnedLog.msg !== msg ? `${pinnedLog.msg}\n${msg}` : msg;
 }
 
 // 縣市下拉：只插入新出現的縣市 (依排序位置)；rebuild=true 時才整份重建
@@ -1113,9 +1144,7 @@ window.onload = () => {
         });
         const { lat, lng } = e.latlng;
         // 輪播會在 5 秒內把地圖移走並切換等級篩選：定位後暫停輪播、改回顯示所有等級，讓使用者看得到自己附近
-        const autoPlay = document.getElementById('auto-play-check');
-        if (autoPlay.checked) { autoPlay.checked = false; addLog('⏸️ 已暫停輪播，方便查看你附近的測站'); }
-        document.getElementById('play-status').innerText = '輪播暫停';
+        pauseAutoPlay('已暫停輪播，方便查看你附近的測站');
         if (selectedQuality !== '所有') {
             selectedQuality = '所有';
             document.getElementById('quality-select').value = '所有';
@@ -1126,14 +1155,31 @@ window.onload = () => {
         window.userMarker.bindPopup(() => buildNearbyPopup(lat, lng)).openPopup();
 
         // 2秒後恢復按鈕文字，但保留標記
-        setTimeout(() => { locateBtn.innerHTML = '📍 定位'; }, 2000);
+        restoreLocateBtnLater();
     }
+    const LOCATE_NOTICE_MS = 30000;   // 定位失敗的說明至少留在狀態列 30 秒
+    // 2 秒後恢復按鈕文字；期間又按了定位 (定位中) 就不蓋掉
+    function restoreLocateBtnLater() {
+        setTimeout(() => { if (!locateBtn.classList.contains('searching')) locateBtn.innerHTML = '📍 定位'; }, 2000);
+    }
+    // 定位失敗：不重試、不留監看；暫停輪播，地圖不再自己移動。
+    // 被拒絕 (code 1，例如 iPhone Safari 不允許取得位置) 時停在台灣全圖，狀態列提示一次怎麼開啟
+    // (2026-12-23 iPhone 回報：拒絕定位後輪播仍每 5 秒運鏡，看起來像地圖一直跑位)
     function onLocationError(err) {
         map.off('locationfound', onLocationFound);
+        map.stopLocate();
         locateBtn.classList.remove('searching');
-        locateBtn.innerHTML = '❌ 失敗';
-        addLog(`❌ 定位失敗: ${err.message}`);
-        setTimeout(() => { locateBtn.innerHTML = '📍 定位'; }, 2000);
+        pauseAutoPlay();
+        if (err && err.code === 1) {
+            map.stop();
+            map.setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom, { animate: false });
+            locateBtn.innerHTML = '🚫 未授權';
+            addLog('📍 未取得定位權限：地圖停在台灣全圖，輪播已暫停。要使用定位，請在手機設定允許瀏覽器取得位置，再按「定位」', LOCATE_NOTICE_MS);
+        } else {
+            locateBtn.innerHTML = '❌ 失敗';
+            addLog(`❌ 定位失敗，地圖維持目前位置、輪播已暫停（${err && err.message ? err.message : '未知原因'}）`, LOCATE_NOTICE_MS);
+        }
+        restoreLocateBtnLater();
     }
     locateBtn.onclick = function() {
         // 定位進行中忽略再點：避免前一次逾時失敗把後一次的成功監聽移掉
@@ -1145,6 +1191,10 @@ window.onload = () => {
         map.once('locationfound', onLocationFound).once('locationerror', onLocationError);
         map.locate({ setView: true, maxZoom: 15, timeout: 10000 });
     };
+    // 使用者自己拖曳、縮放或點地圖時暫停輪播，避免手機上看到一半地圖被運鏡拉走
+    const pauseByUser = () => pauseAutoPlay('你正在操作地圖，已暫停輪播（可用輪播開關再開啟）');
+    map.getContainer().addEventListener('pointerdown', pauseByUser);
+    map.getContainer().addEventListener('wheel', pauseByUser, { passive: true });
     document.getElementById('show-chart-btn').onclick = () => {
         document.getElementById('chart-floating-window').style.display = 'block';
         updateChart(); // 開啟時重繪一次

@@ -63,3 +63,5 @@ date,commit,metric,value,command
 2026-12-22,parallel-pages-3,functional_tests_passed,131/131,node tests/run-tests.mjs
 2026-12-22,parallel-pages-3,real_api_load_ms_desktop,118788,node tests/real-api.mjs 20261222par
 2026-12-22,parallel-pages-3,real_api_load_ms_mobile,127544,node tests/real-api.mjs 20261222par
+2026-12-23,iphone-locate-fix,tests_passed,149/149,node tests/run-tests.mjs
+2026-12-23,iphone-locate-fix,real_api_load_ms_mobile,108843,node tests/real-api.mjs 20261223iphone
