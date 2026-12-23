@@ -322,6 +322,13 @@ async function loadNational() {
                 lat: Number(s?.lat), lng: Number(s?.lng)
             };
         }).filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng));
+        // 資料源曾整批重複 (2026-12-23 84 站變 168 筆)：同 id 只留發布時間較新的
+        const uniq = new Map();
+        for (const r of national.recs) {
+            const prev = uniq.get(r.id);
+            if (!prev || (r.time ?? -Infinity) > (prev.time ?? -Infinity)) uniq.set(r.id, r);
+        }
+        national.recs = [...uniq.values()];
         for (const r of national.recs) Object.assign(r, nationalLevel(r, now));
         national.latest = national.recs.reduce((a, r) => (r.time !== null && (a === null || r.time > a) ? r.time : a), null);
         national.ok = true;

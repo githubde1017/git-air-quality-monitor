@@ -58,14 +58,18 @@ function num(v) {
 export function normalize(raw) {
     const records = Array.isArray(raw) ? raw : Array.isArray(raw?.records) ? raw.records : null;
     if (!records) throw new Error('API 回應格式不符：找不到 records 陣列');
-    const stations = [];
+    // 2026-12-23 起 API 回應同一站重複出現 (84 站變 168 筆)：依 siteid 去重，保留發布時間較新的那筆
+    const byId = new Map();
     for (const r0 of records) {
         const r = lower(r0);
         const time = parseTwTime(r.publishtime);
         const lat = num(r.latitude), lng = num(r.longitude);
         if (time === null || lat === null || lng === null) continue;
-        stations.push({
-            id: String(r.siteid || r.sitename || ''),
+        const id = String(r.siteid || r.sitename || '');
+        const prev = byId.get(id);
+        if (prev && Date.parse(prev.time) >= time) continue;
+        byId.set(id, {
+            id,
             name: String(r.sitename ?? ''),
             county: String(r.county ?? ''),
             pm25: num(r['pm2.5']),
@@ -76,7 +80,7 @@ export function normalize(raw) {
             lat, lng
         });
     }
-    return { total: records.length, stations };
+    return { total: records.length, stations: [...byId.values()] };
 }
 
 async function download() {
