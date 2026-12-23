@@ -403,10 +403,16 @@ try {
 
         // 第 3 頁一直失敗：其他頁照樣抓完，第 3 頁上一輪的站 (P2a、P2b) 也保留，狀態顯示部分完成與失敗頁碼
         fail = 2000;
+        // 記錄同步途中「下次自動更新」的每次變化：並行頁每抓完一頁都要更新已取得筆數
+        await page.evaluate(`(() => { window.__nextTexts = []; const el = document.getElementById('next-sync');
+            new MutationObserver(() => window.__nextTexts.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); return true; })()`);
         await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
         await page.waitFor(`syncPromise === null && /部分完成/.test(document.getElementById('station-status-summary').textContent)`, { timeout: 30000 });
         const f = await page.evaluate(`({ size: stations.size, kept: [104, 105].every(id => stations.has(id)), log: document.getElementById('station-status-summary').textContent })`);
         check('分頁並行：第 3 頁重試後仍失敗，其餘頁照抓、上一輪的站不被移除，顯示「第 3 頁」部分完成', f.size === 1010 && f.kept && f.log.includes('第 3 頁') && starts[2000].length >= 5, JSON.stringify(f));
+        const nt = await page.evaluate(`({ texts: [...new Set(window.__nextTexts)], now: document.getElementById('next-sync').textContent })`);
+        check('分頁並行：並行頁每抓完一頁就更新已取得筆數 (1000→1002→1004→1006)，失敗結束後改顯示下次時間',
+            ['1000', '1002', '1004', '1006'].every(n => nt.texts.includes(`下次自動更新：同步中…（已取得 ${n} 筆）`)) && !nt.now.includes('同步中'), JSON.stringify(nt));
 
         // 伺服器不接受 $orderby (400)：並行頁全被拒，退回依 nextLink 逐頁抓，仍完整
         fail = null; rejectOrderby = true; urls.length = 0;
@@ -666,6 +672,91 @@ try {
         const n = await page.evaluate(`stations.size`);
         check('手動更新連按 4 次：只抓一輪，測站數不重複', count === 2 && n === 8, `requests=${count}, stations=${n}`);
         noErrors(page, '重複更新');
+        await page.close();
+    }
+
+    // ---------- 4b. iPhone 回報 (2026-12-23)：同步途中的進度、定位被拒、自動更新不動視角 ----------
+    {
+        const page = await openPage(MIXED, { delay: 1500 });
+        await page.waitFor(`national.ok !== null`, { timeout: 10000, interval: 50 });
+        const pre = await page.evaluate(`({ n: stations.size, fresh: document.getElementById('data-freshness').textContent })`);
+        check('第一輪第 1 頁還沒回來 (國家測站先回來)：顯示「同步中…」而不是「無」', pre.n === 0 && pre.fresh === '資料最新時間：同步中…', JSON.stringify(pre));
+        await page.waitFor(`stations.size === 4`, { timeout: 10000, interval: 50 });
+        const mid = await page.evaluate(`({ syncing: !!syncPromise, fresh: document.getElementById('data-freshness').textContent, next: document.getElementById('next-sync').textContent })`);
+        check('同步途中：第 1 頁抓完就顯示資料最新時間與已取得筆數 (不再整輪都顯示「無」)',
+            mid.syncing && mid.fresh === '資料最新時間：2026/12/12 15:59（台灣時間）' && mid.next === '下次自動更新：同步中…（已取得 4 筆）', JSON.stringify(mid));
+        await page.waitFor(DONE, { timeout: 20000 });
+        const end = await page.evaluate(`document.getElementById('next-sync').textContent`);
+        check('同步完成後「下次自動更新」改顯示時間，不再帶進度', end.startsWith('下次自動更新：') && !end.includes('同步中') && !end.includes('已取得'), end);
+
+        // 模擬 iPhone Safari 拒絕定位：走真的 Leaflet map.locate，瀏覽器 geolocation 回傳 code 1
+        const VIEW = `({ lat: +map.getCenter().lat.toFixed(3), lng: +map.getCenter().lng.toFixed(3), zoom: map.getZoom() })`;
+        const d = await page.evaluate(`(async () => {
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+            const geo = { calls: 0, code: 1 };
+            const fail = (ok, err) => { geo.calls++; setTimeout(() => err({ code: geo.code, message: geo.code === 1 ? 'User denied Geolocation' : 'Timeout expired' }), 50); return 1; };
+            Object.defineProperty(navigator.geolocation, 'getCurrentPosition', { value: fail, configurable: true });
+            Object.defineProperty(navigator.geolocation, 'watchPosition', { value: fail, configurable: true });
+            const logs = []; const origLog = addLog; addLog = (m, ...a) => { logs.push(m); origLog(m, ...a); };
+            const btn = document.getElementById('locate-btn');
+            const state = () => ({ ...${VIEW}, btn: btn.textContent, searching: btn.classList.contains('searching'), play: document.getElementById('auto-play-check').checked,
+                status: document.getElementById('play-status').textContent, calls: geo.calls, locLogs: logs.filter(m => m.includes('定位')).length });
+
+            document.getElementById('auto-play-check').checked = true;          // 手機預設輪播開著
+            map.setView([24.99, 121.3], 12, { animate: false });                // 輪播運鏡到桃園附近
+            btn.click(); await sleep(400);
+            const denied = { ...state(), summary: document.getElementById('station-status-summary').textContent };
+            await sleep(5600);                                                   // 超過一輪輪播 (5 秒)
+            autoPlayStep();
+            const later = state();
+            map.setView([25.03, 121.56], 13, { animate: false });               // 使用者自己移到台北，再等自動更新
+            nextSyncAt = Date.now() - 1; const ran = autoSyncTick();            // 到時間的自動更新
+            while (syncPromise) await sleep(50);
+            const synced = { ...state(), ran, summary: document.getElementById('station-status-summary').textContent };
+            map.setView([23.6, 121.0], 7, { animate: false });
+            btn.click(); await sleep(400);                                       // 按鈕恢復後可再按
+            const again = state();
+            // 其他失敗 (逾時)：地圖留在原處，不回台灣全圖
+            await sleep(2100); geo.code = 3; map.setView([25.03, 121.56], 13, { animate: false });
+            btn.click(); await sleep(400);
+            const timeout = state();
+            addLog = origLog;
+            return { denied, later, synced, again, timeout, listeners: [(map._events.locationfound || []).length, (map._events.locationerror || []).length] };
+        })()`);
+        const atDefault = s => s.lat === 23.6 && s.lng === 121 && s.zoom === 7;
+        check('定位被拒：地圖回到預設的台灣全圖、輪播暫停、按鈕顯示未授權且不在定位中',
+            atDefault(d.denied) && d.denied.play === false && d.denied.status === '輪播暫停' && d.denied.btn === '🚫 未授權' && !d.denied.searching, JSON.stringify(d.denied));
+        check('定位被拒：只提示一次，說明怎麼開啟權限', d.denied.locLogs === 1 && d.denied.summary.includes('未取得定位權限') && d.denied.summary.includes('允許瀏覽器取得位置'), JSON.stringify(d.denied));
+        check('定位被拒：不重試 (5 秒後仍只呼叫一次定位)，地圖不再移動，按鈕恢復「📍 定位」',
+            d.later.calls === 1 && atDefault(d.later) && d.later.btn === '📍 定位' && d.later.locLogs === 1, JSON.stringify(d.later));
+        check('自動更新：同步完成後不重設地圖視角 (使用者移到台北後仍在台北)', d.synced.ran === true && d.synced.lat === 25.03 && d.synced.lng === 121.56 && d.synced.zoom === 13, JSON.stringify(d.synced));
+        check('定位被拒的說明在 30 秒內不被同步進度蓋掉 (同步訊息接在下面)', d.synced.summary.includes('未取得定位權限') && d.synced.summary.includes('全台同步完成'), d.synced.summary);
+        check('定位被拒後按鈕可再按：再按一次才再請求一次、提示一次', d.again.calls === 2 && d.again.locLogs === 2 && d.again.btn === '🚫 未授權', JSON.stringify(d.again));
+        check('定位逾時：地圖留在原處 (不跳回台灣全圖)，按鈕顯示失敗', d.timeout.lat === 25.03 && d.timeout.lng === 121.56 && d.timeout.zoom === 13 && d.timeout.btn === '❌ 失敗' && d.timeout.calls === 3, JSON.stringify(d.timeout));
+        check('定位失敗後兩種監聽都清掉', JSON.stringify(d.listeners) === '[0,0]', JSON.stringify(d.listeners));
+
+        // 使用者操作地圖時暫停輪播
+        const u = await page.evaluate(`(() => { const c = document.getElementById('auto-play-check'); c.checked = true;
+            map.getContainer().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            return { play: c.checked, status: document.getElementById('play-status').textContent, summary: document.getElementById('station-status-summary').textContent }; })()`);
+        check('使用者按住或拖曳地圖：輪播暫停，狀態列說明', u.play === false && u.status === '輪播暫停' && u.summary.includes('已暫停輪播'), JSON.stringify(u));
+        noErrors(page, 'iPhone 定位與進度');
+        await page.close();
+    }
+
+    // 第一輪同步：先回來的頁剛好全是過期站，途中不誤報「資料源已逾 2 小時未更新」
+    {
+        const pages = [
+            { skip: 0, json: { value: [item(1, '舊1', '台北市', 10, STALE), item(2, '舊2', '台北市', 20, STALE)], '@iot.nextLink': `${API}?$top=1000&$skip=1000` } },
+            { skip: 1000, json: { value: [item(3, '新', '台北市', 30, FRESH)] } }
+        ];
+        const page = await openPage(pages, { delay: 1500 });
+        await page.waitFor(`stations.size === 2`, { timeout: 10000, interval: 50 });
+        const mid = await page.evaluate(`({ syncing: !!syncPromise, banner: getComputedStyle(document.getElementById('stale-banner')).display, fresh: document.getElementById('data-freshness').textContent })`);
+        await page.waitFor(DONE, { timeout: 20000 });
+        const end = await page.evaluate(`getComputedStyle(document.getElementById('stale-banner')).display`);
+        check('同步途中先回來的頁全過期：不顯示過期警示，整輪有新資料後也不顯示', mid.syncing && mid.banner === 'none' && mid.fresh.includes('13:00') && end === 'none', JSON.stringify({ mid, end }));
+        noErrors(page, '同步途中過期警示');
         await page.close();
     }
 
