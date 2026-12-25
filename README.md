@@ -1,10 +1,12 @@
-# TWIoT PM2.5 科技巡檢系統 (v3.5.0)
+# TWIoT PM2.5 科技巡檢系統 (v3.6.0)
 
 ## 📋 系統簡介
 
 本系統是一款環境監測用的物聯網（IoT）可視化平台。系統整合全台微型感測器數據，以分頁並行抓取 PM2.5 最新觀測值，並標示資料是否過期。
 
 在 **v3.5.0** 版本中，加入環境部國家測站圖層：微型感測器資料源停更時，地圖上仍有約 80 個國家測站的即時 PM2.5 可看。
+
+在 **v3.6.0** 版本中，加入「空品／雨量」切換：同一張地圖可改看全台雨量站的累積雨量與前 20 名排行。
 
 ---
 
@@ -40,6 +42,18 @@
 * 網站位址：https://githubde1017.github.io/git-air-quality-monitor/ 。部署在 GitHub Pages 時，網頁依網址（`<帳號>.github.io/<repo>/`）自動讀取同一個 repo 的 `moenv-data` 分支，改名或 fork 不需改程式；本機開啟時讀 `NATIONAL_REPO_DEFAULT`。
 * 國家測站使用獨立 pane（z-index 450）與 canvas，固定疊在微型感測器之上，點擊優先開出國家測站；每次同步重用既有 marker，開著的彈窗不會被關掉。
 * 注意：公開 repo 若 60 天沒有任何活動，GitHub 會自動停用排程 workflow，屆時到 Actions 頁面重新啟用。
+
+### 2c. 雨量圖層（v3.6.0，輕量版）
+
+* 側欄上方按「雨量」切換，地圖改畫全台雨量站；時段可選 10 分鐘、1、3、6、12、24 小時與今日（當日 0 時起），並列出該時段前 20 名。點排行或地圖上的站，彈窗列出 7 個時段的累積。沒切到雨量時不下載雨量資料，切回空品後原本的站點、篩選與輪播狀態不變。
+* 資料來自**交通部中央氣象署** `O-A0002-001` 雨量觀測資料（政府資料開放授權，網頁須標示出處）。授權碼不能放進公開網頁，所以由 GitHub Actions（`.github/workflows/rain-data.yml`）抓取、整理成 `rain-stations.json` 發布到 `rain-data` 分支（每次只保留一個 commit），網頁從 `raw.githubusercontent.com` 讀取。
+* 觸發方式：接在「環境部國家測站資料」後面跑（`workflow_run`，合併到 main 後才生效），另留 GitHub 自己的排程（第 2、22、42 分）當備援。
+* 缺值處理（`tools/fetch-rain.mjs`）：`-99` 與儀器故障 `X` 記為無資料；雨跡 `T` 記 0 並註明「微量」；`-98`（連續 6 小時無降水）在 6 小時以內的時段記 0，12 小時以上無法確定，記為無資料；其他負值記為無資料並在 Actions 發警告。**缺值不會顯示成 0。** 各代碼的定義來自氣象署說明文件，尚未用真實授權碼取得的回應核對。
+* 整批最新觀測超過 90 分鐘時顯示過期警示；單站比整批最新落後超過 1 小時時視為停更，不顯示舊數值、不列入排行。
+* 分級：彈窗的「達大雨／豪雨標準」依氣象署定義（大雨 24 小時 80 mm 或 1 小時 40 mm；豪雨 24 小時 200 mm 或 3 小時 100 mm；大豪雨 24 小時 350 mm 或 3 小時 200 mm；超大豪雨 24 小時 500 mm）由觀測值對照，不是氣象署發布的特報。
+* 首次啟用（repo 管理者）：到氣象資料開放平臺 https://opendata.cwa.gov.tw/ 註冊會員並取得授權碼 → GitHub repo Settings → Secrets and variables → Actions 新增 `CWA_API_KEY` → Actions 頁面手動執行一次「氣象署雨量資料」。secret 未設定時流程只發警告、不發布，網頁顯示「暫時無法取得」。
+* 一鍵 demo（不需授權碼）：`node tools/demo-rain.mjs`，開啟印出的網址後按「雨量」。約 1,300 站都是程式產生的測試資料，頁面會標明。
+* 還沒做：未來 1 小時雨量估計、3 天鄉鎮降雨機率（第二版）；本月、本年累積（需要自己長期存資料）。
 
 ### 3. 科技感定位特效與附近空品
 
@@ -85,20 +99,24 @@
 * `index.html`: 系統骨架，包含煙火模態框、地圖容器及儀表板佈局。
 * `styles.css`: 科技感樣式、定位脈衝動畫及行動端適配。
 * `scripts.js`: 核心邏輯層，負責 API 數據抓取、重試與自動更新、時效判定、人文時鐘及圖表交互。
+* `rain.js`: 雨量圖層：空品／雨量切換、時段、排行、彈窗與過期判定。
 * `holidays.js`: 國定假日資料（由工具產生，勿手動編輯）。
 * `solar-terms.js`: 二十四節氣天文演算法。
 * `tools/update-holidays.mjs`: 國定假日年度更新工具。
 * `tools/fetch-moenv.mjs`: 環境部國家測站資料抓取工具（GitHub Actions 每 20 分鐘執行）。
 * `.github/workflows/moenv-data.yml`: 每 20 分鐘抓國家測站資料並發布到 `moenv-data` 分支。
+* `tools/fetch-rain.mjs`: 氣象署雨量資料抓取工具。
+* `tools/demo-rain.mjs`: 雨量圖層一鍵 demo（測試資料，不需授權碼）。
+* `.github/workflows/rain-data.yml`: 抓雨量資料並發布到 `rain-data` 分支。
 * `.github/workflows/ci.yml`: 每次 push／PR 跑功能測試；main 通過且 Pages 來源為 GitHub Actions 時部署網站。
-* `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。
+* `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。`tests/fixtures/cwa-O-A0002-001.json` 是雨量測試資料：前 3 站的座標與雨量取自氣象署網站 2026-12-25 的 XML 範例，其餘「測試」站為手寫；JSON 外形依說明文件推定，拿到真實回應後應核對。
 * `02_data/`: 驗證紀錄、效能數據與截圖。
 
 ---
 
 ## 🔧 安裝與使用
 
-1. 下載本專案網頁檔案（`index.html`, `styles.css`, `scripts.js`, `holidays.js`, `solar-terms.js`）至同一目錄。
+1. 下載本專案網頁檔案（`index.html`, `styles.css`, `scripts.js`, `rain.js`, `holidays.js`, `solar-terms.js`）至同一目錄。
 2. 使用瀏覽器（建議 Chrome 或 Edge）開啟 `index.html`。
 3. **定位說明**：點擊右側儀表板的 **📍 定位** 按鈕，並於瀏覽器彈窗中允許位置存取授權。定位後會彈出「你附近的空氣」，並暫停輪播。若拒絕授權，地圖回到台灣全圖；要改用定位，請到手機設定允許瀏覽器取得位置後再按一次。
 
@@ -107,14 +125,16 @@
 前置條件：Node 22 以上（使用內建 WebSocket）與本機 Microsoft Edge（預設路徑找不到時設定環境變數 `EDGE_PATH`）。不需安裝任何套件；第一次執行會從 CDN 下載 Leaflet／Chart.js 到 `tests/.cache/`（已排除於版控），並以 `index.html` 的 SRI 比對。
 
 ```
-node tests/run-tests.mjs                                   # 功能測試（假 API 資料、時鐘與時區模擬、節氣與假日比對官方表、國家測站工具／workflow／圖層）
+node tests/run-tests.mjs                                   # 功能測試（假 API 資料、時鐘與時區模擬、節氣與假日比對官方表、國家測站與雨量的工具／workflow／圖層）
+node tests/run-tests.mjs --save-screenshots                # 同上，另把雨量版面截圖 (1280／375／320 px) 存到 02_data/
+node tests/rain-tool.mjs                                   # 只測雨量抓取工具與 workflow，不需要瀏覽器
 node tests/real-api.mjs [YYYYMMDD]                         # 真實 API 完整載入，截圖寫入 02_data/
 node tests/screenshot-newyear.mjs [YYYYMMDD]               # 跨年倒數與煙火截圖（模擬時鐘），寫入 02_data/
 node tests/record-api.mjs <資料夾>                          # 錄製真實 API 全部分頁
 node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
 ```
 
-**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs`。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 5 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
+**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`rain-data`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs`。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`rain.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 6 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
 
 ### 年度維護：國定假日（每年 6～7 月執行一次）
 
@@ -157,6 +177,9 @@ node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --
   * 微型感測器分頁改為取得總數後 3 頁並行抓取，資料源變慢時載入時間大幅縮短；任一頁失敗其他頁照抓，顯示部分完成與失敗頁碼；單頁逾時由 30 秒放寬為 60 秒（資料源單頁已約 25～27 秒）。
   * 定位後彈出「你附近的空氣」摘要並暫停輪播；微型感測器彈窗加上最近國家測站對照；修正重複定位累積監聽。
   * iPhone 回報修正（2026-12-23）：拒絕定位後輪播仍每 5 秒運鏡，看起來像地圖一直跑位 → 定位失敗時暫停輪播、不重試，被拒時回台灣全圖並提示一次；使用者操作地圖時也暫停輪播。同步中「資料最新時間」原本要等整輪（手機約 2～3 分鐘）抓完才更新，期間一直顯示「無」→ 改為每頁更新並顯示已取得筆數。
+* **v3.6.0**（2026-12）:
+  * 新增雨量圖層（輕量版）：空品／雨量切換、7 個累積時段、縣市篩選、前 20 名排行；資料為氣象署 O-A0002-001，由 GitHub Actions 帶授權碼抓取，授權碼不進網頁與 git。
+  * 新增 `tools/demo-rain.mjs`：不需授權碼的一鍵 demo。
 
 ---
 

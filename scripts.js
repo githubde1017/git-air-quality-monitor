@@ -1152,7 +1152,7 @@ window.onload = () => {
         }
         window.userMarker = L.marker(e.latlng, { icon: techIcon }).addTo(map);
         // 附近空品摘要：開啟時才計算，資料更新後再點一次標記就是最新
-        window.userMarker.bindPopup(() => buildNearbyPopup(lat, lng)).openPopup();
+        window.userMarker.bindPopup(() => typeof Rain === 'object' && Rain.state.active ? Rain.nearbyPopup(lat, lng) : buildNearbyPopup(lat, lng)).openPopup();
 
         // 2秒後恢復按鈕文字，但保留標記
         restoreLocateBtnLater();

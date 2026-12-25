@@ -1,0 +1,165 @@
+// 雨量圖層的網頁測試，由 run-tests.mjs 呼叫 (共用它的瀏覽器、時鐘模擬與假資料)
+import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { normalize } from '../tools/fetch-rain.mjs';
+import { demoDoc } from '../tools/demo-rain.mjs';
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const CLICK_RAIN = `document.getElementById('mode-rain').click(); true`;
+const LOADED = `Rain.state.ok !== null && Rain.state.loading === null`;
+
+// page 版面檢查：目前模式看得到的按鈕與下拉都完整在畫面內，且沒有橫向捲動
+const LAYOUT = `(() => {
+    const vw = innerWidth, d = document.getElementById('dashboard');
+    const els = [...d.querySelectorAll('button, select')].filter(el => !el.closest('.aq-only'));
+    const bad = els.map(el => [el.id || el.textContent, el.getBoundingClientRect()]).filter(([, r]) => r.width === 0 || r.left < -0.5 || r.right > vw + 0.5).map(([n]) => n);
+    const cut = els.filter(el => el.tagName === 'BUTTON' && el.scrollWidth > el.clientWidth + 1).map(el => el.textContent);
+    return { vw, n: els.length, docScroll: document.documentElement.scrollWidth, dashOverflow: d.scrollWidth - d.clientWidth, bad, cut };
+})()`;
+
+export async function rainPageChecks({ ROOT, NOW, openPage, check, noErrors, waitDone, pages }) {
+    const raw = JSON.parse(await readFile(path.join(ROOT, 'tests/fixtures/cwa-O-A0002-001.json'), 'utf8'));
+    const makeDoc = () => { const { stations } = normalize(raw); return { source: '交通部中央氣象署 O-A0002-001 雨量觀測資料', latest: '2026-12-12T07:50:00.000Z', count: stations.length, stations }; };
+    const respond = json => ({ body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
+
+    // ---------- 切換、時段、排行、縣市、彈窗 ----------
+    {
+        let requests = 0, reply = () => respond(makeDoc());
+        const page = await openPage(pages, { rain: () => { requests++; return reply(); } });
+        await page.waitFor(waitDone);
+        const air0 = await page.evaluate(`({ markers: markersLayer.getLayers().length, size: stations.size, cards: document.querySelectorAll('.station-card').length })`);
+        check('雨量：沒切到雨量時不下載雨量資料', requests === 0, `requests=${requests}`);
+
+        await page.evaluate(`document.getElementById('auto-play-check').checked = true; true`);
+        await page.evaluate(CLICK_RAIN);
+        await page.waitFor(LOADED);
+        const a = await page.evaluate(`({ recs: Rain.state.recs.length, drawn: Rain.layer().getLayers().length, onMap: map.hasLayer(Rain.layer()), air: map.hasLayer(markersLayer) || map.hasLayer(nationalLayer),
+            play: document.getElementById('auto-play-check').checked, info: document.getElementById('rain-info').textContent, time: document.getElementById('rain-time').textContent,
+            source: document.getElementById('rain-source').textContent, pressed: document.querySelector('#rain-windows [aria-pressed="true"]').textContent,
+            hidden: ['station-info-list', 'quality-select', 'national-info', 'refresh-now-btn'].every(id => getComputedStyle(document.getElementById(id).closest('.aq-only')).display === 'none') })`);
+        check('雨量：切換後畫出全部測站，空品圖層與控制項收起，輪播暫停', a.recs === 11 && a.drawn === 11 && a.onMap && !a.air && !a.play && a.hidden, JSON.stringify(a));
+        check('雨量：預設 24 小時，顯示站數、有雨站數、無資料站數、觀測時間與氣象署出處',
+            a.pressed === '24 小時' && a.info === '24 小時：11 站，6 站有雨，3 站無資料' && a.time.includes('2026/12/12 15:50') && a.source.includes('中央氣象署'), JSON.stringify(a));
+
+        const rank = `[...document.querySelectorAll('#rain-rank .rain-row')].map(b => b.querySelector('.rain-name').textContent + '|' + b.querySelector('.rain-mm').textContent)`;
+        const r24 = await page.evaluate(rank);
+        check('雨量排行：24 小時由大到小，停更站 (500 mm) 與沒下雨、缺值的站不列入',
+            JSON.stringify(r24.slice(0, 3)) === JSON.stringify(['測試豪雨|210.0 mm', '測試大雨|79.5 mm', '<img src=x onerror="window.__xss=9">站|5.0 mm']) && r24.length === 6 && !r24.join().includes('停更') && !r24.join().includes('缺值'), JSON.stringify(r24));
+        const wins = await page.evaluate(`(() => { const out = {}; for (const b of [...document.querySelectorAll('#rain-windows button')]) { b.click();
+            out[b.textContent] = [document.querySelector('#rain-rank .rain-mm').textContent, document.querySelector('#rain-windows [aria-pressed="true"]').textContent, document.getElementById('rain-legend').textContent.includes(b.textContent + '累積')]; } return out; })()`);
+        const expectTop = { '10 分鐘': '8.0 mm', '1 小時': '41.0 mm', '3 小時': '99.5 mm', '6 小時': '140.0 mm', '12 小時': '180.0 mm', '24 小時': '210.0 mm', '今日': '150.0 mm' };
+        check('雨量：7 個時段切換後，排行第一名、按鈕狀態與圖例都跟著換',
+            Object.entries(expectTop).every(([k, v]) => wins[k]?.[0] === v && wins[k][1] === k && wins[k][2]) && Object.keys(wins).length === 7, JSON.stringify(wins));
+        const today = await page.evaluate(`document.getElementById('rain-info').textContent`);
+        check('雨量：「今日」標示觀測日期', today.startsWith('今日（12/12 0 時起）'), today);
+
+        const cls = await page.evaluate(`(() => { Rain.setWindow('h24'); const g = v => Rain.gradeOf({ lagging: false, vals: { h1: null, h3: null, h24: null, ...v } });
+            return { grades: [g({ h24: 79.9 }), g({ h24: 80 }), g({ h1: 40 }), g({ h3: 100 }), g({ h24: 200 }), g({ h3: 200 }), g({ h24: 350 }), g({ h24: 500 })],
+                     cls: [null, 0, 0.1, 80, 200, 350, 999].map(v => Rain.classOf(v)) }; })()`);
+        check('雨量分級：大雨／豪雨／大豪雨／超大豪雨門檻與色階分界正確，缺值與 0 分開',
+            JSON.stringify(cls.grades) === JSON.stringify(['', '大雨', '大雨', '豪雨', '豪雨', '大豪雨', '大豪雨', '超大豪雨']) && JSON.stringify(cls.cls) === '[-2,-1,0,3,4,5,5]', JSON.stringify(cls));
+
+        const pops = await page.evaluate(`(async () => { const out = {}; for (const id of ['TEST02', 'TEST03', 'TEST04', 'TEST05', 'TEST07', 'TEST09']) { Rain.markers.get(id).openPopup(); await new Promise(r => setTimeout(r, 60));
+            out[id] = document.querySelector('.leaflet-popup-content').textContent; map.closePopup(); } return { out, xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img, #rain-rank img, #rain-county img').length }; })()`);
+        check('雨量彈窗：列出 7 個時段，達標時註明非氣象署特報', pops.out.TEST02.includes('24 小時: 210.0 mm') && pops.out.TEST02.includes('10 分鐘: 8.0 mm') && pops.out.TEST02.includes('達豪雨標準（依觀測值對照，非氣象署特報）'), pops.out.TEST02);
+        check('雨量彈窗：缺值顯示「無資料」、雨跡「微量」、故障「儀器故障」，停更站不顯示舊數值',
+            !/\d\.\d mm/.test(pops.out.TEST03) && pops.out.TEST03.includes('24 小時: 無資料') && pops.out.TEST04.includes('1 小時: 0.0 mm（微量）') && pops.out.TEST04.includes('10 分鐘: 無資料（儀器故障）')
+            && pops.out.TEST05.includes('6 小時: 0.0 mm') && pops.out.TEST05.includes('12 小時: 無資料') && !/\d\.\d mm/.test(pops.out.TEST07) && pops.out.TEST07.includes('已停止更新'), JSON.stringify(pops.out));
+        check('雨量：站名與縣市含 <img onerror> 不被執行，以純文字顯示', pops.xss === undefined && pops.imgs === 0 && pops.out.TEST09.includes('<img src=x'), JSON.stringify([pops.xss, pops.imgs]));
+
+        const county = await page.evaluate(`(() => { const s = document.getElementById('rain-county'); s.value = '基隆市'; s.dispatchEvent(new Event('change'));
+            const v = { opts: s.options.length, drawn: Rain.layer().getLayers().length, rows: document.querySelectorAll('.rain-row').length, title: document.getElementById('rain-rank-title').textContent };
+            Rain.setWindow('m10'); v.empty = document.getElementById('rain-rank').textContent; Rain.setWindow('h24'); s.value = '所有'; s.dispatchEvent(new Event('change')); v.back = Rain.layer().getLayers().length; return v; })()`);
+        check('雨量縣市篩選：地圖與排行一起篩，沒雨時說明，選回全部會復原',
+            county.opts === 6 && county.drawn === 1 && county.rows === 1 && county.title.startsWith('基隆市') && county.empty === '這段時間沒有測站量到雨' && county.back === 11, JSON.stringify(county));
+
+        const row = await page.evaluate(`(async () => { map.stop(); document.querySelector('.rain-row').click(); await new Promise(r => setTimeout(r, 300)); return document.querySelector('.leaflet-popup-content')?.textContent || ''; })()`);
+        check('雨量排行：點一列會開出該站彈窗', row.includes('測試豪雨（雨量站 TEST02）'), row);
+        const near = await page.evaluate(`Rain.nearbyPopup(25.13, 121.74).textContent`);
+        check('雨量模式定位：顯示最近雨量站的 1 小時、24 小時與今日雨量', near.includes('最近雨量站：基隆') && near.includes('24 小時: 3.0 mm'), near);
+
+        // 更新：沿用 marker；失敗保留上次資料；過期顯示警示
+        const stamp = await page.evaluate(`L.stamp(Rain.markers.get('TEST02'))`);
+        await page.evaluate(`document.getElementById('rain-refresh').click(); true`);
+        await page.waitFor(LOADED);
+        check('雨量更新：重用既有 marker', stamp === await page.evaluate(`L.stamp(Rain.markers.get('TEST02'))`) && requests === 2, `requests=${requests}`);
+        reply = () => ({ status: 503, body: 'busy' });
+        await page.evaluate(`document.getElementById('rain-refresh').click(); true`);
+        await page.waitFor(LOADED);
+        const kept = await page.evaluate(`({ n: Rain.state.recs.length, time: document.getElementById('rain-time').textContent })`);
+        check('雨量更新失敗：沿用上次資料並註明', kept.n === 11 && kept.time.includes('沿用上次資料'), JSON.stringify(kept));
+        reply = () => respond(makeDoc());
+        const stale = await page.evaluate(`(() => { const b = document.getElementById('rain-banner'); const before = getComputedStyle(b).display;
+            Rain.state.nextAt = Infinity; __setNow(${NOW} + 79 * 60000); Rain.tick(); const at79 = getComputedStyle(b).display;
+            __setNow(${NOW} + 81 * 60000); Rain.tick(); const r = { before, at79, after: getComputedStyle(b).display, text: b.textContent }; __setNow(${NOW}); Rain.tick(); return r; })()`);
+        check('雨量過期：最新觀測超過 90 分鐘才顯示警示', stale.before === 'none' && stale.after === 'block' && stale.text.includes('雨量資料已過期') && stale.at79 === 'none', JSON.stringify(stale));
+
+        // 切回空品：原有圖層、站數、輪播開關不變
+        const back = await page.evaluate(`(() => { document.getElementById('mode-air').click();
+            const v = { markers: markersLayer.getLayers().length, size: stations.size, cards: document.querySelectorAll('.station-card').length, on: map.hasLayer(markersLayer) && map.hasLayer(nationalLayer), rain: map.hasLayer(Rain.layer()),
+                pane: map.getPane('rainPane').style.display, play: document.getElementById('auto-play-check').checked, list: getComputedStyle(document.getElementById('station-info-list')).display };
+            document.getElementById('auto-play-check').checked = false; return v; })()`);
+        check('切回空品：站數、清單、圖層與輪播開關和切換前相同，雨量圖層不擋點擊',
+            back.markers === air0.markers && back.size === air0.size && back.cards === air0.cards && back.on && !back.rain && back.pane === 'none' && back.play && back.list !== 'none', JSON.stringify({ air0, back }));
+        const errs = page.errors.filter(e => !/status of 503/.test(e));
+        check('雨量：除了模擬的 503 之外沒有 console error', errs.length === 0, errs.slice(0, 3).join(' | '));
+        await page.close();
+    }
+
+    // ---------- 第一次就抓不到 ----------
+    {
+        const page = await openPage(pages);   // 沒給雨量資料：路由回 404，等同 rain-data 分支還沒建立
+        await page.waitFor(waitDone);
+        await page.evaluate(CLICK_RAIN);
+        await page.waitFor(LOADED);
+        const v = await page.evaluate(`({ info: document.getElementById('rain-info').textContent, banner: document.getElementById('rain-banner').textContent, rank: document.getElementById('rain-rank').textContent })`);
+        check('雨量資料還沒發布 (404)：說明暫時無法取得，不顯示成沒下雨', v.info.includes('暫時無法取得') && v.banner.includes('不代表沒下雨') && v.rank === '沒有可用的雨量資料', JSON.stringify(v));
+        await page.close();
+    }
+
+    // ---------- 一鍵 demo ----------
+    {
+        let out = '', code = 0;
+        try { out = execFileSync(process.execPath, ['tools/demo-rain.mjs', '--check'], { cwd: ROOT, encoding: 'utf8', timeout: 60000 }); }
+        catch (e) { code = e.status ?? 1; out = String(e.stdout) + String(e.stderr); }
+        check('一鍵 demo：node tools/demo-rain.mjs 不需授權碼，首頁 200 且有 1,300 站測試雨量', code === 0, out.trim());
+    }
+}
+
+// 需要真實排版與滑鼠事件的項目
+export async function rainLayoutChecks({ NOW, openPage, check, noErrors, waitDone, pages, saveScreenshot }) {
+    const doc = demoDoc(NOW);
+    const page = await openPage(pages, { rain: () => ({ body: JSON.stringify(doc), headers: { 'Content-Type': 'application/json' } }) });
+    await page.waitFor(waitDone);
+    const times = [];
+    for (let i = 0; i < 3; i++) {
+        times.push(await page.evaluate(`(async () => { Rain.setActive(false); Rain.state.nextAt = 0; const t0 = performance.now(); Rain.setActive(true);
+            while (Rain.state.loading) await new Promise(r => setTimeout(r, 5)); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return performance.now() - t0; })()`));
+    }
+    const avg = times.reduce((a, b) => a + b, 0) / times.length;
+    const drawn = await page.evaluate(`Rain.layer().getLayers().length`);
+    check('雨量速度：1,300 站從切換到畫完平均 3 秒以內 (3 次)', drawn === 1300 && avg <= 3000, `avg=${Math.round(avg)}ms, ${times.map(Math.round).join('／')}, markers=${drawn}`);
+
+    // 真實滑鼠點擊：雨量模式點得到雨量站
+    const pt = await page.evaluate(`(async () => { map.stop(); map.closePopup(); const r = Rain.ranking()[0]; map.setView([r.lat, r.lng], 13, { animate: false }); await new Promise(x => setTimeout(x, 500));
+        const p = map.latLngToContainerPoint([r.lat, r.lng]), b = map.getContainer().getBoundingClientRect(); return { x: b.left + p.x, y: b.top + p.y, name: r.name }; })()`);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+        await page.send('Input.dispatchMouseEvent', { type, x: pt.x, y: pt.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+    }
+    await wait(500);
+    const popup = await page.evaluate(`document.querySelector('.leaflet-popup-content')?.textContent || ''`);
+    check('雨量：滑鼠點地圖上的雨量站會開出該站彈窗', popup.includes(pt.name), JSON.stringify({ pt, popup }));
+    await page.evaluate(`map.closePopup(); map.setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom, { animate: false }); true`);
+
+    for (const [w, h, mobile] of [[1280, 800, false], [375, 812, true], [320, 640, true]]) {
+        await page.setViewport(w, h, mobile);
+        await page.evaluate(`map.invalidateSize(); map.setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom, { animate: false }); true`);
+        await wait(500);
+        const v = await page.evaluate(LAYOUT);
+        check(`雨量版面 ${w}px：無橫向捲動，按鈕與下拉完整可見、文字沒被切`, v.docScroll <= v.vw && v.dashOverflow <= 0 && v.bad.length === 0 && v.cut.length === 0 && v.n > 10, JSON.stringify(v));
+        await saveScreenshot?.(page, `rain_${w}`);
+    }
+    noErrors(page, '雨量版面');
+    await page.close();
+}

@@ -6,7 +6,7 @@ name: 測試與部署
 
 on:
   push:
-    branches-ignore: [moenv-data, gh-pages]
+    branches-ignore: [moenv-data, rain-data, gh-pages]
   pull_request:
   workflow_dispatch:
 
@@ -76,7 +76,7 @@ jobs:
       - name: 只放網站需要的檔案
         run: |
           mkdir _site
-          cp index.html scripts.js styles.css holidays.js solar-terms.js _site/
+          cp index.html scripts.js rain.js styles.css holidays.js solar-terms.js _site/
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5

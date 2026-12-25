@@ -1,0 +1,53 @@
+# 抓中央氣象署雨量觀測 (O-A0002-001)，發布到 rain-data 分支的 rain-stations.json，網頁從 raw.githubusercontent.com 讀取。
+# 授權碼存在 repo secret CWA_API_KEY，不進網頁也不進 git；secret 未設定時只發警告、不發布。
+# rain-data 分支每次都只保留一個 commit (強制覆蓋)，不會讓 repo 歷史變大；其他分支不受影響。
+name: 氣象署雨量資料
+
+on:
+  # 主要觸發：接在「環境部國家測站資料」後面跑。那支由電腦上的排程每 20 分鐘觸發，GitHub 自己的排程常整輪跳過。
+  # 不管它成功或失敗都接著跑，兩種資料互不影響。workflow_run 只有在本檔合併到預設分支後才會生效
+  workflow_run:
+    workflows: [環境部國家測站資料]
+    types: [completed]
+  schedule:
+    - cron: '2,22,42 * * * *'   # 備援：電腦關機時靠這個，會有延遲或漏跑
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rain-data
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # 抓資料時 .git/config 不留 token
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: 抓取並整理資料
+        env:
+          CWA_API_KEY: ${{ secrets.CWA_API_KEY }}
+        run: node tools/fetch-rain.mjs --out out/rain-stations.json --skip-if-no-key
+
+      - name: 發布到 rain-data 分支
+        if: hashFiles('out/rain-stations.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q
+          git checkout -q -b rain-data
+          git add rain-stations.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "氣象署雨量資料 $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" rain-data

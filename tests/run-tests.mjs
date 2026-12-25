@@ -1,12 +1,14 @@
 // 功能測試：本機 HTTP 伺服器 + Edge 無頭模式 + 假 API 回應 + 時鐘模擬。
-// 用法：node tests/run-tests.mjs
-import { readFile } from 'node:fs/promises';
+// 用法：node tests/run-tests.mjs [--save-screenshots]   加上參數時把雨量版面截圖存到 02_data/
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './lib/cdp.mjs';
 import { startServer } from './lib/server.mjs';
 import { ensureCdnCache, cdnSriMap, makeRouter, pagedApi, nationalApi } from './lib/routes.mjs';
 import { normalize } from '../tools/fetch-moenv.mjs';
+import { rainToolChecks } from './rain-tool.mjs';
+import { rainPageChecks, rainLayoutChecks } from './rain-page.mjs';
 
 // AQ_ROOT 可指向其他版本的網站資料夾 (例如舊版) 做對照
 const ROOT = process.env.AQ_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -67,11 +69,11 @@ await ensureCdnCache();
 const server = await startServer(ROOT);
 const browser = await launchBrowser();
 
-async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national } = {}) {
+async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain } = {}) {
     const page = await browser.newPage();
     if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
     await page.setViewport(1366, 768);
-    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national));
+    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain));
     await page.addInitScript(CLOCK_INIT);
     await page.goto(server.url);
     if (closeModal) await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
@@ -85,8 +87,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.5.0', /<title>[^<]*v3\.5\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.5.0)', /^# .*v3\.5\.0/m.test(readme));
+        check('index.html 標題為 v3.6.0', /<title>[^<]*v3\.6\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.6.0)', /^# .*v3\.6\.0/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -933,6 +935,16 @@ try {
         await p2.close();
     }
 
+    // ---------- 1c／2f. 雨量：抓取工具與 workflow、網頁圖層 ----------
+    if (!process.env.AQ_ROOT) {
+        await rainToolChecks(check);
+        const ctx = { ROOT, NOW, openPage, check, noErrors, waitDone: DONE, pages: MIXED };
+        await rainPageChecks(ctx);
+        const saveScreenshot = process.argv.includes('--save-screenshots')
+            ? async (page, name) => writeFile(path.join(ROOT, '02_data', `screenshot_${name}.png`), await page.screenshot()) : null;
+        await rainLayoutChecks({ ...ctx, saveScreenshot });
+    }
+
     // ---------- 8. 版面：窄螢幕與使用者縮放 ----------
     {
         const page = await openPage(MIXED);
@@ -946,6 +958,7 @@ try {
             const v = await page.evaluate(`(() => {
                 const vw = window.innerWidth;
                 const bad = [...document.querySelectorAll('#dashboard button, #dashboard select, #play-status, .switch, #station-status-summary, .map-floating-timer')]
+                    .filter(el => !el.closest('.rain-only'))   // 雨量模式的控制項在空品模式不顯示，另由雨量版面測試檢查
                     .map(el => [el.id || el.className || el.tagName, el.getBoundingClientRect()])
                     .filter(([, r]) => r.left < -0.5 || r.right > vw + 0.5 || r.width === 0)
                     .map(([n, r]) => n + ':' + Math.round(r.left) + '-' + Math.round(r.right));
