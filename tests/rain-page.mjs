@@ -60,8 +60,9 @@ export async function rainPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
         check('雨量分級：大雨／豪雨／大豪雨／超大豪雨門檻與色階分界正確，缺值與 0 分開',
             JSON.stringify(cls.grades) === JSON.stringify(['', '大雨', '大雨', '豪雨', '豪雨', '大豪雨', '大豪雨', '超大豪雨']) && JSON.stringify(cls.cls) === '[-2,-1,0,3,4,5,5]', JSON.stringify(cls));
 
-        const pops = await page.evaluate(`(async () => { const out = {}; for (const id of ['TEST02', 'TEST03', 'TEST04', 'TEST05', 'TEST07', 'TEST09']) { Rain.markers.get(id).openPopup(); await new Promise(r => setTimeout(r, 60));
-            out[id] = document.querySelector('.leaflet-popup-content').textContent; map.closePopup(); } return { out, xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img, #rain-rank img, #rain-county img').length }; })()`);
+        // 讀該站自己的彈窗：前一個彈窗關閉時有淡出動畫，用選擇器會讀到還沒消失的舊彈窗
+        const pops = await page.evaluate(`(async () => { const out = {}; for (const id of ['TEST02', 'TEST03', 'TEST04', 'TEST05', 'TEST07', 'TEST09']) { const m = Rain.markers.get(id); m.openPopup(); await new Promise(r => setTimeout(r, 60));
+            out[id] = m.getPopup().getElement().textContent; map.closePopup(); } return { out, xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img, #rain-rank img, #rain-county img').length }; })()`);
         check('雨量彈窗：列出 7 個時段，達標時註明非氣象署特報', pops.out.TEST02.includes('24 小時: 210.0 mm') && pops.out.TEST02.includes('10 分鐘: 8.0 mm') && pops.out.TEST02.includes('達豪雨標準（依觀測值對照，非氣象署特報）'), pops.out.TEST02);
         check('雨量彈窗：缺值顯示「無資料」、雨跡「微量」、故障「儀器故障」，停更站不顯示舊數值',
             !/\d\.\d mm/.test(pops.out.TEST03) && pops.out.TEST03.includes('24 小時: 無資料') && pops.out.TEST04.includes('1 小時: 0.0 mm（微量）') && pops.out.TEST04.includes('10 分鐘: 無資料（儀器故障）')
