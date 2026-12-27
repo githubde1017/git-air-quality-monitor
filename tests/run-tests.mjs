@@ -838,7 +838,8 @@ try {
         const at = async iso => page.evaluate(`(() => { __setNow(Date.parse(${JSON.stringify(iso)})); updateClocks();
             return { lunar: document.getElementById('lunar-info').textContent, cd: document.getElementById('countdown-timer').textContent,
                      greet: document.getElementById('dynamic-greeting').textContent }; })()`);
-        let r = await at('2026-12-31T23:59:00+08:00');
+        // 取樣點提早 0.5 秒：剛好落在整分時，__setNow 到 updateClocks 之間幾毫秒就會變成「0分 59秒」(CI 2026-12-27 偶發失敗)
+        let r = await at('2026-12-31T23:58:59.500+08:00');
         check('2026-12-31 23:59：倒數指向 2027 且剩 1 分鐘', r.cd.includes('距離 2027') && r.cd.includes('0天 0時 1分 0秒'), r.cd);
         check('2026-12-31 23:59：無節日顯示「2026 穩定巡檢中」', r.lunar.includes('2026 穩定巡檢中'), r.lunar);
         r = await at('2027-01-01T00:00:00+08:00');
