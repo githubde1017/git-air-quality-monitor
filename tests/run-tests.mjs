@@ -369,7 +369,7 @@ try {
 
     // ---------- 2d-2. HTTP 200 但內容異常：不可清掉既有測站 ----------
     {
-        let mode = 'ok', natBad = false;
+        let mode = 'empty', natBad = false, natEmpty = false;   // 首次載入就是 0 站
         const reply = json => ({ body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
         const handler = (u) => {
             const skip = Number(u.searchParams.get('$skip') || 0);
@@ -381,11 +381,13 @@ try {
         const natDoc = { stations: [{ id: '13', name: '古亭', county: '臺北市', aqi: 40, pm25: 12, time: new Date(FRESH).toISOString(), lat: 25.02, lng: 121.53 }] };
         const page = await browser.newPage();
         await page.setViewport(1366, 768);
-        await page.setRouter(makeRouter(handler, () => reply(natBad ? { message: 'error' } : natDoc)));
+        await page.setRouter(makeRouter(handler, () => reply(natBad ? { message: 'error' } : natEmpty ? { stations: [] } : natDoc)));
         await page.addInitScript(CLOCK_INIT);
         await page.goto(server.url);
         await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
-        await page.waitFor(DONE, { timeout: 20000 });
+        await page.waitFor(`typeof syncPromise !== 'undefined' && syncPromise === null && /資料源回傳 0 站/.test(document.getElementById('station-status-summary').textContent)`, { timeout: 20000 });
+        const first = await page.evaluate(`({ size: stations.size, log: document.getElementById('station-status-summary').textContent })`);
+        check('首次載入 API 就回 0 站：說明資料源沒有資料，不顯示「同步完成」', first.size === 0 && first.log.includes('資料源回傳 0 站') && !first.log.includes('同步完成'), JSON.stringify(first));
         const resync = async (m) => {
             mode = m;
             await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
@@ -393,16 +395,27 @@ try {
             return page.evaluate(`({ size: stations.size, markers: markersLayer.getLayers().length, nat: national.recs.length,
                 log: document.getElementById('station-status-summary').textContent, info: document.getElementById('national-info').textContent })`);
         };
+        await resync('ok');
         natBad = true;
         const a = await resync('novalue');
         check('API 回 200 但沒有測站陣列：重試後沿用上次資料，不清空地圖', a.size === 8 && a.markers === 8 && a.log.includes('沿用上次資料'), JSON.stringify(a));
         check('國家測站回 200 但格式異常：保留上次資料並註明沿用', a.nat === 1 && a.info.includes('本次更新失敗，沿用上次資料'), JSON.stringify(a));
-        natBad = false;
+        natBad = false; natEmpty = true;
         const b = await resync('page2');
+        check('國家測站回傳空清單：保留上次資料並註明沿用', b.nat === 1 && b.info.includes('本次更新失敗，沿用上次資料'), JSON.stringify(b));
+        natEmpty = false;
         check('第 2 頁回 200 但內容異常：保留全部測站並標示部分完成', b.size === 8 && b.log.includes('部分完成'), JSON.stringify(b));
         const c = await resync('empty');
         check('API 整輪回 0 站但先前有資料：沿用上次資料', c.size === 8 && c.log.includes('沿用上次資料'), JSON.stringify(c));
-        noErrors(page, '回應內容異常');
+        const errs = page.errors.filter(e => !/資料源回傳 0 站/.test(e));   // 首次載入 0 站會刻意 console.error 一次
+        check('回應內容異常：除了刻意模擬的 0 站之外沒有 console error', errs.length === 0, errs.join(' | '));
+        const noChart = await page.evaluate(`(async () => {
+            window.Chart = undefined; map.locate = () => map; selectedCity = '桃園市'; applyFilters(false);
+            document.getElementById('locate-btn').click();
+            try { map.fire('locationfound', { latlng: L.latLng(24.015, 121.015) }); } catch { /* 圖表失敗不可影響定位 */ }
+            await new Promise(r => setTimeout(r, 300));
+            return { marker: !!window.userMarker, popup: document.querySelector('.leaflet-popup-content')?.textContent || '' }; })()`);
+        check('圖表程式庫沒載入時，定位標記與附近摘要仍正常', noChart.marker && noChart.popup.includes('你附近的空氣'), JSON.stringify(noChart));
         await page.close();
     }
 
