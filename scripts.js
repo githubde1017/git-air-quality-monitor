@@ -435,10 +435,10 @@ function buildNationalPopup(rec) {
     }
     if (rec.ws !== undefined || rec.wd !== undefined) add('nat-line', `風: ${windText(rec.ws ?? null, rec.wd ?? null)}`);
     add('nat-line', `發布: ${formatTW(rec.time)}`);
-    const trend = add('nat-trend');
-    renderTrend(trend, rec);
+    const trendBox = add('nat-trend');
+    renderTrend(trendBox, rec);
     // 內容先開出來，趨勢抓到後再補上；高度已預留，彈窗不會跳動
-    loadTrend().then(changed => { if (changed) renderTrend(trend, rec); });
+    loadTrend().then(changed => { if (changed) renderTrend(trendBox, rec); });
     return box;
 }
 

@@ -245,4 +245,4 @@ body.rain-mode .btn-grid { grid-template-columns: 1fr 1fr; }
 @keyframes map-radar {
     0% { width: 10px; height: 10px; opacity: 1; border-width: 3px; }
     100% { width: 60px; height: 60px; opacity: 0; border-width: 1px; }
-}
+}
