@@ -144,10 +144,15 @@ export async function rainPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
             JSON.stringify(T2.rows[0]) === '["時","0","3","6","9","12","15","18","21"]' && JSON.stringify(T2.rows[1]) === '["12/12","","","","","","10","20","–"]' && T2.rows[2][0] === '12/13'
             && T2.rows.slice(1).flatMap(r => r.slice(1)).filter(Boolean).length === 24, JSON.stringify(T2.rows));
         check('彈窗：雷達未估出降雨時不寫成 0 mm，並註明不等於不會下雨', pops.out.TEST01.text.includes('未估出降雨（不等於不會下雨）'), pops.out.TEST01.text);
+        const NOTE = '小雨時可能不準，僅供參考';
+        const count = t => t.split(NOTE).length - 1;
+        const obsTime = await page.evaluate(`(() => { Rain.setWindow('h24'); const t = document.getElementById('rain-time').textContent; Rain.setWindow('next1h'); return t; })()`);
+        check('未來 1 小時加註小雨可能不準：側欄與彈窗各一次；沒有估計值的測站與累積雨量不加註',
+            count(n.time) === 1 && count(T2.text) === 1 && count(pops.out.TEST01.text) === 1 && count(pops.out.TEST03.text) === 0 && count(obsTime) === 0, JSON.stringify([n.time, obsTime]));
         check('彈窗：沒有對應預報的測站說明原因', pops.out.TEST03.text.includes('測站不在雷達估計範圍') && pops.out.TEST03.text.includes('沒有適用的預報'), pops.out.TEST03.text);
         check('預報：鄉鎮名稱含 <img onerror> 不被執行', pops.xss === undefined && pops.imgs === 0 && pops.out.TEST09.text.includes('<img src=z'), JSON.stringify([pops.xss, pops.imgs]));
         const near = await page.evaluate(`Rain.nearbyPopup(24.2, 121.4).textContent`);
-        check('定位：附近雨量加上未來 1 小時估計與 24 小時最高降雨機率', near.includes('未來 1 小時（雷達估計）: 22.4 mm') && near.includes('未來 24 小時最高降雨機率: 80%'), near);
+        check('定位：附近雨量加上未來 1 小時估計（含小雨可能不準）與 24 小時最高降雨機率', count(near) === 1 && near.includes('未來 1 小時（雷達估計）: 22.4 mm') && near.includes('未來 24 小時最高降雨機率: 80%'), near);
 
         const expired = await page.evaluate(`(() => { Rain.state.nextAt = Infinity; __setNow(${NOW} + 41 * 60000); Rain.tick(); const v = ${read}; __setNow(${NOW}); Rain.tick(); return v; })()`);
         check('未來 1 小時過期後：地圖與排行不再顯示舊估計，並警示', expired.info.includes('已過期') && expired.rank.length === 0 && expired.banner === 'block' && expired.bannerText.includes('不代表不會下雨'), JSON.stringify(expired));

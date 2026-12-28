@@ -90,6 +90,7 @@ body.rain-popup-open .map-floating-timer, body.rain-popup-open .map-floating-leg
 .rain-county { margin-bottom: 12px; }
 .rain-obs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 4px; }
 .rain-line { margin-top: 3px; }
+.rain-note { font-size: 11px; color: #555; }
 .rain-fc-head { margin-top: 8px; padding-top: 6px; border-top: 1px solid #ddd; font-weight: bold; }
 .rain-pop { width: 100%; margin-top: 4px; border-collapse: collapse; font-size: 11px; text-align: center; table-layout: fixed; }
 .rain-pop th, .rain-pop td { padding: 3px 0; border: 1px solid #fff; color: #111; }

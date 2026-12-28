@@ -65,6 +65,9 @@ const Rain = (() => {
         return r === null ? 'none' : num(r);
     }
 
+    // 2026-12-28 19–20 時比對：小雨時估出 17 站只有 1 站真的有雨；大雨時還沒驗證，所以不寫準確率
+    const LIGHT_RAIN_NOTE = '小雨時可能不準，僅供參考';
+
     function nowcastText(rec) {
         if (!nowcastValid()) return state.fc.nowcast ? '已過期，等待更新' : '暫時無法取得';
         const n = nowcastOf(rec);
@@ -222,6 +225,7 @@ const Rain = (() => {
         const range = nowcastValid() ? `，${HM(state.fc.nowcast.from)}–${HM(state.fc.nowcast.to)}` : '';
         add('rain-fc-head', `未來 1 小時（雷達外延估計${range}）`);
         add('rain-line', nowcastText(rec));
+        if (nowcastOf(rec) !== null) add('rain-line rain-note', `※ ${LIGHT_RAIN_NOTE}`);
         const info = popOf(rec);
         if (info) {
             add('rain-fc-head', `${info.name} 3 天降雨機率（%，不是雨量）`);
@@ -373,7 +377,7 @@ const Rain = (() => {
             $('rain-info').textContent = `未來 1 小時雨量：${ok === null ? '載入中…' : nowcast ? '已過期，等待更新' : '暫時無法取得'}`;
             if (ok !== null) warn = '⚠️ 目前沒有可用的未來 1 小時估計，不代表不會下雨';
         }
-        $('rain-time').textContent = '雷達回波外延估計，不是測站預報；未估出不等於不會下雨';
+        $('rain-time').textContent = `※ ${LIGHT_RAIN_NOTE}。雷達回波外延估計，不是測站預報；未估出不等於不會下雨`;
         $('rain-source').textContent = source ? `資料來源：${source}` : '';
         banner.textContent = warn;
         banner.style.display = warn ? 'block' : 'none';
@@ -486,6 +490,7 @@ const Rain = (() => {
         return popupBox('📍 你附近的雨量', [`最近雨量站：${best.name}（${formatKm(dist)}）`,
             ...['h1', 'h24', 'today'].map(k => `${WINDOWS.find(w => w.key === k).label}: ${fmt(valueOf(best, k))}`), `觀測: ${formatTW(best.time)}`,
             `未來 1 小時（雷達估計）: ${nowcastText(best)}`,
+            ...(nowcastOf(best) !== null ? [`※ ${LIGHT_RAIN_NOTE}`] : []),
             ...(day.length > 0 ? [`${popOf(best).name}未來 24 小時最高降雨機率: ${Math.max(...day)}%`] : [])]);
     }
 
