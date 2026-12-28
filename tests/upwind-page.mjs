@@ -117,16 +117,32 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
         }
         const v = await page.evaluate(`(async () => { document.querySelector('button.upwind-line').click(); await new Promise(r => setTimeout(r, 900)); const b = e => e.getBoundingClientRect(), m = b(map.getContainer()), c = b(document.getElementById('upwind-chip')), hit = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
             const others = ['.map-floating-timer', '.map-floating-legend', '.leaflet-control-attribution', '.leaflet-control-zoom'].filter(s => { const e = document.querySelector(s); return e && getComputedStyle(e).visibility !== 'hidden' && hit(c, b(e)); });
-            const wedge = b(document.querySelector('.leaflet-upwind-pane path')); return { popup: !!document.querySelector('.leaflet-popup'), inMap: c.left >= m.left && c.right <= m.right && c.bottom <= m.bottom, w: Math.round(c.width), others, wedge: wedge.left >= m.left - 1 && wedge.right <= m.right + 1 && wedge.top >= m.top - 1 && wedge.bottom <= m.bottom + 1, clear: !hit(c, wedge) && !hit(b(document.querySelector('.map-floating-timer')), wedge), text: document.getElementById('upwind-chip').innerText.includes('${DISCLAIMER}'), doc: document.documentElement.scrollWidth <= innerWidth }; })()`);
+            const wedge = b(document.querySelector('.leaflet-upwind-pane path')); return { popup: !!document.querySelector('.leaflet-popup'), inMap: c.left >= m.left && c.right <= m.right && c.bottom <= m.bottom, w: Math.round(c.width), others, wedge: wedge.left >= m.left - 1 && wedge.right <= m.right + 1 && wedge.top >= m.top - 1 && wedge.bottom <= m.bottom + 1, clear: !hit(c, wedge) && !['.map-floating-timer', '.map-floating-legend'].some(s => { const e = document.querySelector(s); return getComputedStyle(e).visibility !== 'hidden' && hit(b(e), wedge); }), text: document.getElementById('upwind-chip').innerText.includes('${DISCLAIMER}'), doc: document.documentElement.scrollWidth <= innerWidth }; })()`);
         ck(`看上風範圍 ${w}×${h}：關掉彈窗並移到扇形，說明在地圖內，沒蓋到扇形、測站或其他元件`, !v.popup && v.inMap && v.others.length === 0 && v.wedge && v.clear && v.text && v.doc, JSON.stringify(v));
         if (shot) await writeFile(path.join(ROOT, '02_data', `screenshot_upwind_${w}_map.png`), await page.screenshot());
     }
+
+    // 強東北風：扇形往右上，測站在左下角，不能被圖例蓋住
+    await page.setViewport(1280, 800, false);
+    const ne = await page.evaluate(`(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); map.invalidateSize({ animate: false }); const rec = national.recs.find(r => r.id === 'moenv-1'), old = [rec.ws, rec.wd]; Object.assign(rec, { ws: 11, wd: 39 }); map.closePopup(); nationalMarkers.get('moenv-1').openPopup(); await w(500); document.querySelector('button.upwind-line').click(); await w(900);
+        const p = map.latLngToContainerPoint([rec.lat, rec.lng]), e = document.querySelector('.map-floating-legend'), out = { x: Math.round(p.x), y: Math.round(p.y), legend: e.offsetLeft + e.offsetWidth }; Object.assign(rec, { ws: old[0], wd: old[1] }); return out; })()`);
+    ck('看上風範圍：強東北風時測站不會被圖例蓋住', ne.x - 14 >= ne.legend, JSON.stringify(ne));
 
     // 風的資料過期：扇形自動收掉
     const stale = await page.evaluate(`(() => { __setNow(${NOW + 5 * HOUR}); Upwind.refresh(); return Upwind.current === null && document.querySelectorAll('.leaflet-upwind-pane path').length === 0; })()`);
     ck('資料過期後扇形自動收掉', stale);
     noErrors(page, '上風範圍與玫瑰圖');
     await page.close();
+
+    // 真實訪客的第一次點開：目錄晚一點才到，彈窗長高後仍不能被倒數計時蓋住
+    for (const delay of [60, 150, 500]) {
+        const p3 = await openPage(pages, { national: nationalApi(doc), rose: async u => { await wait(delay); return rose(u); } });
+        await p3.waitFor(waitDone);
+        await p3.setViewport(1280, 800, false);
+        const first = await p3.evaluate(`(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); map.invalidateSize({ animate: false }); map.setView([22.5, 120.3], 11, { animate: false }); await w(200); const m = nationalMarkers.get('moenv-1'); m.openPopup(); await w(1500); const b = e => e.getBoundingClientRect(), t = b(document.querySelector('.map-floating-timer')), p = b(m.getPopup().getElement()); return { tabs: !!document.querySelector('.nat-tabs'), popupTop: Math.round(p.top), timerBottom: Math.round(t.bottom) }; })()`);
+        ck(`第一次點開、目錄晚 ${delay} 毫秒才到：有分頁，彈窗沒被倒數計時蓋住`, first.tabs && first.popupTop >= first.timerBottom, JSON.stringify(first));
+        await p3.close();
+    }
 
     // ---- 玫瑰圖還沒發布 ----
     const p2 = await openPage(pages, { national: nationalApi(doc), rose: () => ({ status: 404, body: 'not found' }) });
