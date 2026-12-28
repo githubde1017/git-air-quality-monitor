@@ -1,6 +1,6 @@
-// --- 上風範圍 (v3.9.0) ---
+// --- 上風範圍與歷史污染玫瑰圖 (v3.10.0) ---
 // 點國家測站時，用最近一小時的風往來向畫扇形，標出範圍內也偏高的微型感測器。這是方向提示，不是污染源判定。
-// 沿用 scripts.js 的 map、national、stations、windText、isStale。
+// 沿用 scripts.js 的 map、national、stations、windText、isStale、nationalRepo、fetchPage；畫法在 rose.js。
 const Upwind = (() => {
     // 都是起始值，不是法規或文獻值
     const HALF_DEG = 30;               // 扇形左右各幾度
@@ -10,7 +10,7 @@ const Upwind = (() => {
     const HIGH_RATIO = 1.5;            // 感測器還要達到附近中位數的幾倍
     const LOCAL_KM = 10;               // 附近中位數的範圍
     const REFRESH_MS = 5000;           // 顯示中定時重算：感測器分頁陸續載入、資料過期都會反映
-    const DISCLAIMER = '方向提示，不是污染源判定';
+    const ROSE_URL = window.ROSE_DATA_URL || `https://raw.githubusercontent.com/${nationalRepo()}/rose-data/roses`;
 
     const angleDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
 
@@ -103,7 +103,7 @@ const Upwind = (() => {
         close.setAttribute('aria-label', '關閉上風範圍');
         close.textContent = '×';
         close.onclick = clear;
-        chip.replaceChildren(...[...lines, DISCLAIMER].map((t, i) => {
+        chip.replaceChildren(...[...lines, Rose.DISCLAIMER].map((t, i) => {
             const div = document.createElement(i === 2 ? 'strong' : 'div');
             div.textContent = t;
             return div;
@@ -139,15 +139,59 @@ const Upwind = (() => {
     map.on('popupopen', e => { const rec = e.popup._source?.nationalRec; if (rec) select(rec); });
 
     // ---- 彈窗 ----
+    // 玫瑰圖檔：先看目錄裡有沒有這一站，沒有就完全不顯示分頁，也不會發出注定 404 的請求
+    const roses = { ids: null, loading: null, nextAt: 0, files: new Map() };
+    // 目錄載好之後 roses.ids 才有值；抓不到時 10 分鐘內不重試
+    function roseIndex() {
+        if (!roses.loading && Date.now() >= roses.nextAt) {
+            roses.nextAt = Date.now() + 10 * 60 * 1000;
+            roses.loading = fetchPage(`${ROSE_URL}/index.json`).then(j => { roses.ids = new Set(j.station_ids); }).catch(() => {}).finally(() => { roses.loading = null; });
+        }
+        return roses.loading ?? Promise.resolve();
+    }
+    function roseFile(id) {
+        if (!roses.files.has(id)) {
+            roses.files.set(id, fetchPage(`${ROSE_URL}/${id}.json`).then(j => {
+                if (j?.schema_version !== 1 || !Array.isArray(j.roses) || j.roses.length === 0) throw new Error('玫瑰圖資料格式不符');
+                return j;
+            }).catch(e => { roses.files.delete(id); throw e; }));
+        }
+        return roses.files.get(id);
+    }
+
     const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+
+    function picker(label, options, value, onchange) {
+        const s = node('select');
+        s.setAttribute('aria-label', label);
+        for (const [v, t] of options) s.appendChild(new Option(t, v, false, v === value));
+        s.onchange = () => onchange(s.value);
+        return s;
+    }
 
     const chipHeight = () => document.getElementById('upwind-chip')?.offsetHeight ?? 0;
 
-    // 由 buildNationalPopup 呼叫：在趨勢圖上方加「上風範圍」一行
+    const chosen = { pollutant: 'pm25', season: Rose.seasonOf(Date.now()) };   // 換站時沿用
+    function renderRose(box, doc) {
+        const has = (p, s) => doc.roses.find(r => r.pollutant === p && r.season === s);
+        const rose = has(chosen.pollutant, chosen.season) ?? has(chosen.pollutant, 'all') ?? doc.roses[0];
+        const redo = part => { Object.assign(chosen, part); renderRose(box, doc); };
+        const side = node('div', 'rose-side'), row = node('div', 'rose-pick');
+        row.append(
+            picker('污染物', Object.entries(Rose.POLLUTANTS).filter(([p]) => doc.roses.some(r => r.pollutant === p)), rose.pollutant, v => redo({ pollutant: v })),
+            picker('季節', Object.entries(Rose.SEASONS).filter(([s]) => has(rose.pollutant, s)), rose.season, v => redo({ season: v })));
+        const ym = d => d.slice(0, 7).replace('-', '/'), years = `${ym(rose.period_start)}–${ym(rose.period_end)}`;
+        side.append(row, node('div', 'rose-main', Rose.text(rose)),
+            node('div', 'rose-sub', `${years}，${rose.threshold} ${Rose.UNITS[rose.pollutant]} 以上算高`),
+            node('strong', 'rose-sub', Rose.DISCLAIMER));
+        box.replaceChildren(Rose.svg(rose, 92), side);
+    }
+
+    // 由 buildNationalPopup 呼叫：加上「上風範圍」一行；有玫瑰圖的站在趨勢區加分頁
     function decorate(box, trendBox, rec) {
         const w = wedge(rec);
         box.classList.add('nat-box');
-        const line = node(w.ok ? 'button' : 'div', 'nat-line upwind-line', w.ok ? `看上風範圍（${DISCLAIMER}）` : w.reason);
+        const line = node(w.ok ? 'button' : 'div', 'nat-line upwind-line', w.ok ? `看上風範圍（${Rose.DISCLAIMER}）` : w.reason);
         if (w.ok) {
             line.type = 'button';
             line.onclick = () => {
@@ -159,6 +203,31 @@ const Upwind = (() => {
             };
         }
         box.insertBefore(line, trendBox);
+        const id = rec.id.replace(/^moenv-/, '');
+        if (roses.ids) { if (roses.ids.has(id)) addTabs(box, trendBox, id); return; }
+        // 目錄晚一步到：請彈窗重建一次 (update 會重新呼叫 buildNationalPopup，這時目錄已在，直接走上一行，不會再重建)
+        roseIndex().then(() => { if (roses.ids?.has(id)) nationalMarkers.get(rec.id)?.getPopup()?.update(); });
+    }
+
+    // 彈窗裡的「24 小時趨勢／歷史風向」分頁；玫瑰圖點了才下載
+    function addTabs(box, trendBox, id) {
+        const tabs = node('div', 'nat-tabs'), roseBox = node('div', 'nat-rose');
+        roseBox.hidden = true;
+        const buttons = [['24 小時趨勢', trendBox], ['歷史風向', roseBox]].map(([t, panel]) => {
+            const b = node('button', '', t);
+            b.type = 'button';
+            b.onclick = () => {
+                for (const [x, p] of buttons) { p.hidden = p !== panel; x.setAttribute('aria-pressed', String(p === panel)); }
+                if (panel !== roseBox || roseBox.childElementCount) return;
+                roseBox.textContent = '歷史風向：載入中…';
+                roseFile(id).then(doc => renderRose(roseBox, doc), () => { roseBox.textContent = '歷史風向：暫時無法取得'; });
+            };
+            return [b, panel];
+        });
+        buttons.forEach(([b], i) => b.setAttribute('aria-pressed', String(i === 0)));
+        tabs.append(...buttons.map(([b]) => b));
+        box.insertBefore(tabs, trendBox);
+        box.insertBefore(roseBox, trendBox.nextSibling);
     }
 
     return { wedge, polar, inWedge, survey, describe, decorate, clear, refresh, get current() { return current; } };

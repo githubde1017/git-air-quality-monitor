@@ -53,8 +53,11 @@ const EMPTY_NATIONAL = nationalApi({ source: 'test', fetchedAt: null, latest: ''
 // 24 小時趨勢 (moenv-history.json)；未指定時回空的有效資料
 const EMPTY_HISTORY = () => ({ body: JSON.stringify({ start: '2026-12-11T09:00:00.000Z', hours: 24, stations: {} }), headers: { 'Content-Type': 'application/json' } });
 
+// 歷史玫瑰圖 (rose-data 分支)；未指定時回空目錄，等於沒有任何測站有玫瑰圖
+const EMPTY_ROSE = u => (u.pathname.endsWith('/index.json') ? { body: '{"schema_version":1,"station_ids":[]}', headers: { 'Content-Type': 'application/json' } } : { status: 404, body: 'not found' });
+
 // rainHandler 未指定時雨量資料回 404 (等同 rain-data 分支還沒建立)；沒切到雨量模式的測試不會發出這個請求
-export function makeRouter(apiHandler, nationalHandler = EMPTY_NATIONAL, rainHandler = null, forecastHandler = null, historyHandler = EMPTY_HISTORY) {
+export function makeRouter(apiHandler, nationalHandler = EMPTY_NATIONAL, rainHandler = null, forecastHandler = null, historyHandler = EMPTY_HISTORY, roseHandler = EMPTY_ROSE) {
     return async (url, req) => {
         const u = new URL(url);
         if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') return null;
@@ -66,6 +69,7 @@ export function makeRouter(apiHandler, nationalHandler = EMPTY_NATIONAL, rainHan
         if (u.hostname === 'sta.colife.org.tw') return apiHandler(u, req);
         if (u.hostname === NATIONAL_HOST && u.pathname.endsWith('/moenv-data/moenv-stations.json')) return nationalHandler(u, req);
         if (u.hostname === NATIONAL_HOST && u.pathname.endsWith('/moenv-data/moenv-history.json')) return historyHandler(u, req);
+        if (u.hostname === NATIONAL_HOST && u.pathname.includes('/rose-data/roses/')) return roseHandler(u, req);
         if (rainHandler && u.hostname === NATIONAL_HOST && u.pathname.endsWith('/rain-data/rain-stations.json')) return rainHandler(u, req);
         if (forecastHandler && u.hostname === NATIONAL_HOST && u.pathname.endsWith('/rain-data/rain-forecast.json')) return forecastHandler(u, req);
         return { status: 404, body: 'blocked by test router' };
