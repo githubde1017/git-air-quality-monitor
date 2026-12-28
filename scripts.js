@@ -26,6 +26,18 @@ const TW_TIME_FMT = new Intl.DateTimeFormat('zh-TW', {
 const canvasRenderer = L.canvas({ padding: 0.5 });
 const DEFAULT_VIEW = { center: [23.6, 121.0], zoom: 7 };   // 台灣全圖；定位被拒時回到這裡
 const map = L.map('map', { zoomControl: false, tap: true, preferCanvas: true, renderer: canvasRenderer }).setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
+// 定位：先用省電的方式 (Wi-Fi、基地台，通常幾秒)，拿不到再用高精度 (含 GPS) 試一次，最多兩次。
+// timeout 由瀏覽器從使用者允許後才起算，所以允許後最久等 10 + 20 = 30 秒；
+// 瀏覽器完全沒回應 (授權視窗一直開著) 時另有上限，避免按鈕一直停在「定位中」：第一次 60 秒、第二次 25 秒。
+// maximumAge：5 分鐘內取得過的位置可直接用。(2026-12-28 Android 回報：只試一次、只等 10 秒就逾時)
+const LOCATE = {
+    attempts: [
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60 * 1000, giveUpMs: 60000 },
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 5 * 60 * 1000, giveUpMs: 25000 }
+    ],
+    coarseM: 1000,        // 誤差超過這個距離就在彈窗註明位置較粗略
+    noticeMs: 30000       // 定位失敗的說明至少留在狀態列 30 秒
+};
 // OSM 圖磚使用政策：須標示出處；官方建議用不帶子網域的 tile.openstreetmap.org
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
@@ -573,7 +585,7 @@ function nationalPopupSize() {
 // 小地圖上，倒數計時、過期警示與圖例會蓋住彈窗：國家測站彈窗開著時先藏起來 (雨量彈窗由 rain.js 處理)
 map.on('popupopen popupclose', e => {
     const { x, y } = map.getSize();
-    document.body.classList.toggle('national-popup-open', e.type === 'popupopen' && e.popup._source instanceof NationalMarker && (x < 700 || y < 560));
+    document.body.classList.toggle('national-popup-open', e.type === 'popupopen' && (e.popup._source instanceof NationalMarker || e.popup._source === window.userMarker) && (x < 700 || y < 560));
 });
 map.on('resize', () => { const size = nationalPopupSize(); for (const m of nationalMarkers.values()) Object.assign(m.getPopup().options, size); });
 
@@ -1345,16 +1357,33 @@ window.onload = () => {
         selectedQuality = e.target.value; applyFilters(true);
     };
     document.getElementById('national-check').onchange = () => drawNational();
-    // 定位：成功與失敗只會發生一個；監聽函式固定一份，每次點擊先清掉上次沒觸發的，避免重複點擊後累積
+    // 定位：監聽函式固定一份，每次請求前先清掉上次沒觸發的，避免重複點擊後累積
     const locateBtn = document.getElementById('locate-btn');
-    function onLocationFound(e) {
-        map.off('locationerror', onLocationError);
+    let locateTry = 0;            // 目前是第幾種方式 (LOCATE.attempts 的索引)
+    let locateGiveUpTimer = null;
+    function endLocate(btnText) {
+        clearTimeout(locateGiveUpTimer);
+        map.off('locationfound', onLocationFound).off('locationerror', onLocationError);
         locateBtn.classList.remove('searching');
-        locateBtn.innerHTML = '✅ 已定位';
-        addLog("✅ 衛星定位完成");
+        locateBtn.innerHTML = btnText;
+        restoreLocateBtnLater();   // 2 秒後恢復按鈕文字，但保留標記
+    }
+    function onLocationFound(e) {
+        endLocate('✅ 已定位');
+        // 誤差與位置的時間照實寫出：Wi-Fi、基地台的位置可能差幾公里，也可能是幾分鐘前的
+        const acc = Number.isFinite(e.accuracy) ? e.accuracy : null;
+        const ageMin = Number.isFinite(e.timestamp) ? Math.floor((Date.now() - e.timestamp) / 60000) : 0;   // 超過 10 分鐘是裝置時鐘不準，不顯示
+        const detail = [acc !== null ? `誤差約 ${formatKm(Math.max(acc, 10))}` : '', ageMin >= 1 && ageMin <= 10 ? `${ageMin} 分鐘前的位置` : ''].filter(Boolean).join('，');
+        addLog(`✅ 已取得你的位置${detail ? `（${detail}）` : ''}`, 10000);
+        // 視角自己設，不用 map.locate 的 setView：逾時放棄後才晚到的結果就不會移動地圖。誤差大時自動縮小到看得到整個範圍
+        if (e.bounds) map.setView(e.latlng, Math.min(map.getBoundsZoom(e.bounds), 15));
 
         // 清除舊標記並新增科技標記
         if (window.userMarker) map.removeLayer(window.userMarker);
+        if (window.userAccuracy) map.removeLayer(window.userAccuracy);
+        window.userAccuracy = acc !== null
+            ? L.circle(e.latlng, { radius: acc, interactive: false, color: '#3498db', weight: 1, fillOpacity: 0.12 }).addTo(map).bringToBack()
+            : null;
         const techIcon = L.divIcon({
             className: 'tech-radar-marker',
             html: '<div class="radar-center"></div><div class="radar-ring"></div>',
@@ -1373,45 +1402,65 @@ window.onload = () => {
         }
         window.userMarker = L.marker(e.latlng, { icon: techIcon }).addTo(map);
         // 附近空品摘要：開啟時才計算，資料更新後再點一次標記就是最新
-        window.userMarker.bindPopup(() => typeof Rain === 'object' && Rain.state.active ? Rain.nearbyPopup(lat, lng) : buildNearbyPopup(lat, lng)).openPopup();
+        window.userMarker.bindPopup(() => {
+            const box = typeof Rain === 'object' && Rain.state.active ? Rain.nearbyPopup(lat, lng) : buildNearbyPopup(lat, lng);
+            if (acc !== null && acc > LOCATE.coarseM) box.append(document.createElement('br'), `※ 你的位置誤差約 ${formatKm(acc)}，附近測站僅供參考`);
+            return box;
+        }).openPopup();
 
-        // 2秒後恢復按鈕文字，但保留標記
-        restoreLocateBtnLater();
         if (hadFilter) updateChart();   // 放最後：圖表程式庫沒載入時，不影響定位標記與附近摘要
     }
-    const LOCATE_NOTICE_MS = 30000;   // 定位失敗的說明至少留在狀態列 30 秒
     // 2 秒後恢復按鈕文字；期間又按了定位 (定位中) 就不蓋掉
+    let restoreBtnTimer = null;
     function restoreLocateBtnLater() {
-        setTimeout(() => { if (!locateBtn.classList.contains('searching')) locateBtn.innerHTML = '📍 定位'; }, 2000);
+        clearTimeout(restoreBtnTimer);   // 前一次定位留下的計時器，不可提早蓋掉這一次的結果
+        restoreBtnTimer = setTimeout(() => { if (!locateBtn.classList.contains('searching')) locateBtn.innerHTML = '📍 定位'; }, 2000);
     }
-    // 定位失敗：不重試、不留監看；暫停輪播，地圖不再自己移動。
-    // 被拒絕 (code 1，例如 iPhone Safari 不允許取得位置) 時停在台灣全圖，狀態列提示一次怎麼開啟
+    // 定位失敗：不留監看；暫停輪播，地圖不再自己移動。
+    // 被拒絕 (code 1，例如 iPhone Safari 不允許取得位置) 不重試，停在台灣全圖，狀態列提示一次怎麼開啟
     // (2026-12-23 iPhone 回報：拒絕定位後輪播仍每 5 秒運鏡，看起來像地圖一直跑位)
+    // 逾時或暫時拿不到 (code 3、2) 換高精度再試一次；還是不行才說明，地圖留在原處
     function onLocationError(err) {
-        map.off('locationfound', onLocationFound);
-        map.stopLocate();
-        locateBtn.classList.remove('searching');
+        const denied = err && err.code === 1;
+        if (!denied && locateTry + 1 < LOCATE.attempts.length) {
+            locateTry++;
+            const next = LOCATE.attempts[locateTry];
+            addLog(`🛰️ 還在找你的位置，改用高精度再試一次，最多再等 ${Math.round(next.timeout / 1000)} 秒...`, next.giveUpMs);
+            requestLocation();
+            return;
+        }
+        endLocate(denied ? '🚫 未授權' : '❌ 失敗');
         pauseAutoPlay();
-        if (err && err.code === 1) {
+        if (denied) {
             map.stop();
             map.setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom, { animate: false });
-            locateBtn.innerHTML = '🚫 未授權';
-            addLog('📍 未取得定位權限：地圖停在台灣全圖，輪播已暫停。要使用定位，請在手機設定允許瀏覽器取得位置，再按「定位」', LOCATE_NOTICE_MS);
+            addLog('📍 未取得定位權限：地圖停在台灣全圖，輪播已暫停。要使用定位，請在手機設定允許瀏覽器取得位置，再按「定位」', LOCATE.noticeMs);
         } else {
-            locateBtn.innerHTML = '❌ 失敗';
-            addLog(`❌ 定位失敗，地圖維持目前位置、輪播已暫停（${err && err.message ? err.message : '未知原因'}）`, LOCATE_NOTICE_MS);
+            addLog('❌ 找不到你的位置，地圖留在原處，輪播已暫停。請確認手機的定位功能已開啟，到窗邊或戶外再按一次「定位」；也可以用縣市選單找測站', LOCATE.noticeMs);
         }
-        restoreLocateBtnLater();
+    }
+    // 瀏覽器一直沒有回應 (多半是授權視窗還開著)：停止等待，晚到的結果不再處理
+    function onLocationNoReply() {
+        endLocate('❌ 失敗');
+        pauseAutoPlay();
+        addLog('❌ 瀏覽器一直沒有回應定位要求，地圖留在原處，輪播已暫停。如果畫面上有詢問位置的視窗，請先按允許，再按一次「定位」', LOCATE.noticeMs);
+    }
+    function requestLocation() {
+        map.off('locationfound', onLocationFound).off('locationerror', onLocationError);
+        map.once('locationfound', onLocationFound).once('locationerror', onLocationError);
+        const { giveUpMs, ...options } = LOCATE.attempts[locateTry];
+        clearTimeout(locateGiveUpTimer);
+        locateGiveUpTimer = setTimeout(onLocationNoReply, giveUpMs);
+        map.locate({ setView: false, ...options });
     }
     locateBtn.onclick = function() {
         // 定位進行中忽略再點：避免前一次逾時失敗把後一次的成功監聽移掉
         if (locateBtn.classList.contains('searching')) return;
         locateBtn.classList.add('searching'); // 啟動 CSS 雙層光圈
         locateBtn.innerHTML = '🛰️ 定位中';
-        addLog("🛰️ 正在請求地理位置授權...");
-        map.off('locationfound', onLocationFound).off('locationerror', onLocationError);
-        map.once('locationfound', onLocationFound).once('locationerror', onLocationError);
-        map.locate({ setView: true, maxZoom: 15, timeout: 10000 });
+        addLog('🛰️ 正在取得你的位置，如果跳出詢問視窗請按允許...', LOCATE.attempts[0].giveUpMs);
+        locateTry = 0;
+        requestLocation();
     };
     // 使用者自己拖曳、縮放或點地圖時暫停輪播，避免手機上看到一半地圖被運鏡拉走
     const pauseByUser = () => pauseAutoPlay('你正在操作地圖，已暫停輪播（可用輪播開關再開啟）');

@@ -9,6 +9,7 @@ import { ensureCdnCache, cdnSriMap, makeRouter, pagedApi, nationalApi } from './
 import { normalize } from '../tools/fetch-moenv.mjs';
 import { moenvHistoryChecks } from './moenv-history-tool.mjs';
 import { nationalPageChecks } from './national-page.mjs';
+import { locateChecks } from './locate.mjs';
 import { rainToolChecks } from './rain-tool.mjs';
 import { rainForecastChecks } from './rain-forecast-tool.mjs';
 import { rainPageChecks, rainLayoutChecks } from './rain-page.mjs';
@@ -90,8 +91,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.8.0', /<title>[^<]*v3\.8\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.8.0)', /^# .*v3\.8\.0/m.test(readme));
+        check('index.html 標題為 v3.8.1', /<title>[^<]*v3\.8\.1<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.8.1)', /^# .*v3\.8\.1/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -792,7 +793,7 @@ try {
         check('自動更新：同步完成後不重設地圖視角 (使用者移到台北後仍在台北)', d.synced.ran === true && d.synced.lat === 25.03 && d.synced.lng === 121.56 && d.synced.zoom === 13, JSON.stringify(d.synced));
         check('定位被拒的說明在 30 秒內不被同步進度蓋掉 (同步訊息接在下面)', d.synced.summary.includes('未取得定位權限') && d.synced.summary.includes('全台同步完成'), d.synced.summary);
         check('定位被拒後按鈕可再按：再按一次才再請求一次、提示一次', d.again.calls === 2 && d.again.locLogs === 2 && d.again.btn === '🚫 未授權', JSON.stringify(d.again));
-        check('定位逾時：地圖留在原處 (不跳回台灣全圖)，按鈕顯示失敗', d.timeout.lat === 25.03 && d.timeout.lng === 121.56 && d.timeout.zoom === 13 && d.timeout.btn === '❌ 失敗' && d.timeout.calls === 3, JSON.stringify(d.timeout));
+        check('定位逾時：換高精度再試一次仍逾時，地圖留在原處 (不跳回台灣全圖)，按鈕顯示失敗', d.timeout.lat === 25.03 && d.timeout.lng === 121.56 && d.timeout.zoom === 13 && d.timeout.btn === '❌ 失敗' && d.timeout.calls === 4, JSON.stringify(d.timeout));
         check('定位失敗後兩種監聽都清掉', JSON.stringify(d.listeners) === '[0,0]', JSON.stringify(d.listeners));
 
         // 使用者操作地圖時暫停輪播
@@ -1001,6 +1002,7 @@ try {
         await rainForecastChecks(check);
         const ctx = { ROOT, NOW, openPage, check, noErrors, waitDone: DONE, pages: MIXED };
         await nationalPageChecks(ctx);
+        await locateChecks(ctx);
         await rainPageChecks(ctx);
         const saveScreenshot = process.argv.includes('--save-screenshots')
             ? async (page, name) => writeFile(path.join(ROOT, '02_data', `screenshot_${name}.png`), await page.screenshot()) : null;

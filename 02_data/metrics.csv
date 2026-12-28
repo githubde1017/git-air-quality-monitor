@@ -70,3 +70,4 @@ date,commit,metric,value,command
 2026-12-28,7ab547c,functional_tests_passed,286/286,node tests/run-tests.mjs (local Chromium 158)
 2026-12-28,7ab547c,national_arrow_redraw_ms,0.24,84 站含箭頭重畫 20 次平均 (local Chromium 158)
 2026-12-28,81cb00f,moenv_history_bytes,13676,Actions 52304139555 → moenv-data-preview
+2026-12-28,locate-timeout,functional_tests_passed,311/311,node tests/run-tests.mjs (local Chromium 158)
