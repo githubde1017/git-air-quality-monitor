@@ -450,6 +450,7 @@ function buildNationalPopup(rec) {
     const trendBox = add('nat-trend');
     renderTrend(trendBox, rec);
     // 內容先開出來，趨勢抓到後再補上；高度已預留，彈窗不會跳動
+    if (typeof Upwind === 'object') Upwind.decorate(box, trendBox, rec);   // 上風範圍 (upwind.js)
     loadTrend().then(changed => { if (changed) renderTrend(trendBox, rec); });
     return box;
 }
@@ -579,7 +580,9 @@ function trendChart({ label, minTop, vals }) {
 function nationalPopupSize() {
     const { x, y } = map.getSize();
     const maxWidth = Math.max(200, Math.min(290, x - 60));
-    return { minWidth: Math.min(250, maxWidth), maxWidth, maxHeight: Math.max(180, y - 60) };
+    const compact = window.matchMedia('(max-width: 768px) and (max-height: 700px)').matches;   // 與 styles.css 的矮手機樣式同一條件，邊距較小
+    const roomy = x >= 700 && y >= 560;   // 大地圖上倒數計時不隱藏，移動地圖時留出它的位置
+    return { minWidth: Math.min(250, maxWidth), maxWidth, maxHeight: Math.max(180, y - (compact ? 46 : 60)), autoPanPaddingTopLeft: roomy ? [5, 65] : [5, 5] };
 }
 
 // 小地圖上，倒數計時、過期警示與圖例會蓋住彈窗：國家測站彈窗開著時先藏起來 (雨量彈窗由 rain.js 處理)
