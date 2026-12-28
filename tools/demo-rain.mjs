@@ -11,7 +11,7 @@ import { buildDoc } from './fetch-rain-forecast.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATIONS = 1300;
-const FILES = { '/': 'index.html', '/index.html': 'index.html', '/scripts.js': 'scripts.js', '/rain.js': 'rain.js', '/styles.css': 'styles.css', '/holidays.js': 'holidays.js', '/solar-terms.js': 'solar-terms.js' };
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/scripts.js': 'scripts.js', '/rain.js': 'rain.js', '/upwind.js': 'upwind.js', '/styles.css': 'styles.css', '/holidays.js': 'holidays.js', '/solar-terms.js': 'solar-terms.js' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const DATA_PATH = '/demo/rain-stations.json';
 const FORECAST_PATH = '/demo/rain-forecast.json';

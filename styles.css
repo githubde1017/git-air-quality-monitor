@@ -93,6 +93,19 @@ body.national-popup-open .map-floating-timer, body.national-popup-open .map-floa
 .nat-axis { display: flex; justify-content: space-between; font-size: 10px; color: #666; white-space: nowrap; }
 .legend-arrow { flex: none; width: 12px; height: 14px; margin-right: 6px; }
 
+/* 上風範圍 (upwind.js) */
+.legend-wedge { flex: none; width: 12px; height: 12px; margin-right: 6px; box-sizing: border-box; border: 2px dashed #6a1b9a; background: rgba(142, 36, 170, 0.16); }
+.upwind-line { font-size: 12px; color: #555; }
+button.upwind-line { display: block; width: 100%; padding: 5px 6px; margin-top: 4px; font-size: 12px; font-weight: bold; text-align: center; background: #f3e5f5; color: #4a148c; border: 1px solid #ce93d8; border-radius: 4px; }
+button.upwind-line:hover { transform: none; }
+#upwind-chip { display: none; position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(430px, calc(100% - 380px)); padding: 8px 34px 8px 12px; background: #fff; color: #222; border: 2px solid #6a1b9a; border-radius: 8px; z-index: 1000; font-size: 13px; line-height: 1.45; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
+#upwind-chip.open { display: block; }
+#upwind-chip strong { color: #4a148c; }
+.upwind-close { position: absolute; top: 0; right: 0; width: 32px; height: 32px; padding: 0; background: none; color: #444; font-size: 20px; line-height: 1; }
+.upwind-close:hover { transform: none; }
+/* 小地圖放不下：彈窗開著時先收起說明 (彈窗裡有同樣的免責文字)，看扇形時圖例讓位 */
+body.national-popup-open #upwind-chip { display: none; }
+
 /* 空品／雨量切換 (rain.js)：同一頁只顯示其中一種的控制項 */
 body.rain-mode .aq-only, body:not(.rain-mode) .rain-only { display: none !important; }
 body.rain-mode #stale-banner { display: none !important; }
@@ -132,7 +145,20 @@ body.rain-mode .btn-grid { grid-template-columns: 1fr 1fr; }
     #play-status { min-width: 0; overflow-wrap: anywhere; text-align: right; }
     .btn-grid > button { min-width: 0; padding: 10px 4px; }
     .floating-window { width: 90%; }
+    #upwind-chip { left: 8px; right: 8px; bottom: 22px; transform: none; width: auto; max-width: none; font-size: 12px; }
+    #map-container:has(#upwind-chip.open) .map-floating-legend { visibility: hidden; }
     .map-stale-banner { top: 78px; font-size: 12px; }
+}
+
+/* 矮的手機 (375×667 以下)：測站彈窗縮小字級與間距，內容一項不少，不必捲動 */
+@media (max-width: 768px) and (max-height: 700px) {
+    .leaflet-popup-content:has(.nat-box) { margin-top: 6px; margin-bottom: 6px; }
+    .nat-box { font-size: 11.5px; line-height: 1.2; }
+    .nat-box .nat-obs { gap: 0 8px; margin-top: 2px; }
+    .nat-box .nat-line { margin-top: 1px; }
+    .nat-box .nat-trend { min-height: 80px; margin-top: 3px; padding-top: 2px; }
+    .nat-box .nat-note, .nat-box .nat-cap { line-height: 1.15; }
+    .nat-box button.upwind-line { padding: 4px 2px; margin-top: 3px; font-size: 11.5px; }
 }
 
 /* 定義光圈擴散動畫 */
