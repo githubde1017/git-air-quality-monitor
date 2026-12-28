@@ -317,12 +317,27 @@ const Rain = (() => {
             }
             btn.onclick = () => {
                 const m = markers.get(rec.id);
-                map.flyTo([rec.lat, rec.lng], 13);
                 if (m) m.openPopup();
+                flyToStation(rec, m);
             };
             li.appendChild(btn);
             return li;
         }));
+    }
+
+    // 飛到測站時預留彈窗的高度：手機地圖矮，測站若停在正中央，彈窗上半部會超出地圖
+    function flyToStation(rec, marker) {
+        const zoom = 13, mapHeight = map.getSize().y;
+        const popupHeight = marker?.getPopup()?.getElement()?.offsetHeight || 0;
+        const topMargin = isSmallMap() ? 8 : 60;      // 大地圖上方有倒數計時
+        const shift = Math.max(0, topMargin + popupHeight + 25 - mapHeight / 2);
+        map.flyTo(map.unproject(map.project([rec.lat, rec.lng], zoom).subtract([0, shift]), zoom), zoom);
+    }
+
+    // 地圖太小時，倒數計時與圖例會蓋住彈窗內容：雨量彈窗開著時先藏起來
+    const isSmallMap = () => { const { x, y } = map.getSize(); return x < 700 || y < 560; };
+    function setPopupOpen(open) {
+        document.body.classList.toggle('rain-popup-open', open && state.active && isSmallMap());
     }
 
     function drawLegend() {
@@ -489,6 +504,7 @@ const Rain = (() => {
         $('rain-county').onchange = e => setCounty(e.target.value);
         $('rain-refresh').onclick = () => load();
         setInterval(tick, 30 * 1000);
+        map.on('popupopen', () => setPopupOpen(true)).on('popupclose', () => setPopupOpen(false));
         // 手機轉向後地圖大小改變，彈窗上限跟著調整 (下次開啟時生效)
         map.on('resize', () => { const size = popupSize(); for (const m of markers.values()) Object.assign(m.getPopup().options, size); });
         document.addEventListener('visibilitychange', tick);
