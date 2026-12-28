@@ -2,6 +2,7 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { nationalApi } from './lib/routes.mjs';
+import { fakeRoseFile } from './upwind-page.mjs';
 
 const HOUR = 3600 * 1000, DISCLAIMER = '方向提示，不是污染源判定';
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -24,7 +25,8 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
     let mode = 'ok', delay = 0;
     const wind = async u => { reqs.push(u.pathname); await wait(delay); return mode === 'ok' ? { body: JSON.stringify(windDoc), headers: { 'Content-Type': 'application/json' } } : { status: 404, body: 'not found' }; };
     const pages = [{ skip: 0, json: { value: [{ '@iot.id': 1, Thing: { name: '感測器', properties: { city: '高雄市' }, Locations: [{ location: { coordinates: [O.lng, O.lat + 0.01] } }] }, Observations: [{ result: 20, phenomenonTime: new Date(NOW - 60000).toISOString() }] }] } }];
-    const page = await openPage(pages, { national: nationalApi(doc), wind });
+    const rose = u => ({ body: JSON.stringify(u.pathname.endsWith('/index.json') ? { schema_version: 1, station_ids: ['1', '2'] } : fakeRoseFile('1')), headers: { 'Content-Type': 'application/json' } });   // 有歷史風向分頁時彈窗最高
+    const page = await openPage(pages, { national: nationalApi(doc), wind, rose });
     await page.waitFor(waitDone);
 
     // ---- 判斷規則 ----
@@ -57,10 +59,10 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
     const read = `(() => { const c = document.getElementById('upwind-chip'); return { chip: c.classList.contains('open') ? c.innerText : '', wedge: document.querySelectorAll('.leaflet-upwind-pane path').length, arrows: [...document.querySelectorAll('.upwind-arrow svg')].map(e => +e.dataset.similar), turn: [...document.querySelectorAll('.upwind-arrow polygon')].map(e => e.getAttribute('transform')), popup: document.querySelector('.leaflet-popup-content')?.innerText ?? '' }; })()`;
     const open = async (p, id, ms = 700) => { await p.evaluate(`map.closePopup(); nationalMarkers.get('moenv-${id}').openPopup(); true`); await wait(ms); return p.evaluate(read); };
     const o1 = await open(page, 1);
-    check('鄰站多半不同向：寫出方向不確定、幾站相近、最近的站、距離與兩邊的時間，扇形仍照自己的風', o1.wedge === 1 && ['（方向不確定）', '西北風', '風：本站 16:00', '氣象署 16:00', '10 公里內 6 站：1 站風向相近、5 站不同（橘色箭頭），最近 鄰1 2.0 公里', DISCLAIMER].every(t => o1.chip.includes(t)) && o1.popup.includes('方向不確定，看上風範圍'), JSON.stringify(o1));
+    check('鄰站多半不同向：寫出方向不確定、幾站相近、最近的站、距離與兩邊的時間，扇形仍照自己的風', o1.wedge === 1 && ['（方向不確定）', '西北風', '風：本站 16:00', '氣象署 16:00', '10 公里內 6 站：1 站風向相近、5 站不同（橘色箭頭），最近 鄰1 2.0 公里', DISCLAIMER].every(t => o1.chip.includes(t)) && o1.popup.includes('上風範圍不確定（'), JSON.stringify(o1));
     check('每個採用的鄰站畫一個箭頭，指向風吹去的方向，相近與不同分得出來', o1.arrows.join() === '1,0,0,0,0,0' && o1.turn[0] === 'rotate(140)' && o1.turn[1] === 'rotate(270)', JSON.stringify([o1.arrows, o1.turn]));
     const o2 = await open(page, 2);
-    check('自己沒有風：由附近 3 站推估，寫明是推估、哪些站、時間', o2.wedge === 1 && ['北風（2°）', '由附近 3 個氣象署測站推估', '16:00', '最近 鄰1 2.0 公里', DISCLAIMER].every(t => o2.chip.includes(t)) && o2.popup.includes('看推估的上風範圍') && o2.popup.includes('風: 無資料'), JSON.stringify(o2));
+    check('自己沒有風：由附近 3 站推估，寫明是推估、哪些站、時間', o2.wedge === 1 && ['北風（2°）', '由附近 3 個氣象署測站推估', '16:00', '最近 鄰1 2.0 公里', DISCLAIMER].every(t => o2.chip.includes(t)) && o2.popup.includes('推估的上風範圍') && o2.popup.includes('風: 無資料'), JSON.stringify(o2));
     const o3 = await open(page, 3), o4 = await open(page, 4), o5 = await open(page, 5);
     check('自己沒有風、鄰站又不一致：不畫，彈窗說明原因', o3.wedge === 0 && o3.arrows.length === 0 && o3.chip === '' && o3.popup.includes('附近測站風向不一致'), JSON.stringify(o3));
     check('鄰站都相近：不標不確定', o4.wedge === 1 && !o4.chip.includes('不確定') && o4.chip.includes('3 站：風向都相近') && o4.arrows.join() === '1,1,1', JSON.stringify(o4));
@@ -78,7 +80,7 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
             const v = await page.evaluate(`(async () => { const c0 = document.querySelector('.leaflet-popup-content'), scroll = c0.scrollHeight <= c0.clientHeight; document.querySelector('button.upwind-line').click(); await new Promise(r => setTimeout(r, 900)); const b = e => e.getBoundingClientRect(), m = b(map.getContainer()), c = b(document.getElementById('upwind-chip')), hit = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom, g = b(document.querySelector('.leaflet-upwind-pane path'));
                 const others = ['.map-floating-timer', '.map-floating-legend', '.leaflet-control-attribution', '.leaflet-control-zoom'].filter(s => { const e = document.querySelector(s); return e && getComputedStyle(e).visibility !== 'hidden' && hit(c, b(e)); });
                 return { scroll, inMap: c.left >= m.left && c.right <= m.right && c.bottom <= m.bottom, chipH: Math.round(c.height), others, wedgeIn: g.left >= m.left - 1 && g.right <= m.right + 1 && g.top >= m.top - 1 && g.bottom <= m.bottom + 1, clear: !hit(c, g), arrowsIn: [...document.querySelectorAll('.upwind-arrow')].every(e => { const a = b(e); return a.left >= m.left && a.right <= m.right && a.top >= m.top && !hit(a, c); }), doc: document.documentElement.scrollWidth <= innerWidth }; })()`);
-            check(`${id === 1 ? '方向不確定' : '推估'}的說明 ${w}×${h}：在地圖內，沒蓋到扇形、鄰站箭頭或其他元件，沒有橫向捲動`, v.scroll && v.inMap && v.others.length === 0 && v.wedgeIn && v.clear && v.arrowsIn && v.doc, JSON.stringify(v));
+            check(`${id === 1 ? '方向不確定' : '推估'}的說明 ${w}×${h}：彈窗不用捲動，說明在地圖內，沒蓋到扇形、鄰站箭頭或其他元件，沒有橫向捲動`, v.scroll && v.inMap && v.others.length === 0 && v.wedgeIn && v.clear && v.arrowsIn && v.doc, JSON.stringify(v));
             if (process.argv.includes('--save-screenshots')) await writeFile(path.join(ROOT, '02_data', `screenshot_upwind_${w}_${id === 1 ? 'unsure' : 'estimated'}.png`), await page.screenshot());
         }
     }
@@ -92,7 +94,7 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
     const early = await open(p2, 2, 250);
     await wait(1200);
     const late = await p2.evaluate(read);
-    check('自己沒有風、氣象署的風晚到：彈窗先說明無風向，到了再補上推估', early.wedge === 0 && early.popup.includes('無風向資料') && late.wedge === 1 && late.popup.includes('看推估的上風範圍'), JSON.stringify([early, late]));
+    check('自己沒有風、氣象署的風晚到：彈窗先說明無風向，到了再補上推估', early.wedge === 0 && early.popup.includes('無風向資料') && late.wedge === 1 && late.popup.includes('推估的上風範圍'), JSON.stringify([early, late]));
     await p2.close();
     delay = 0; mode = 'missing';
     const p3 = await openPage(pages, { national: nationalApi(doc), wind });

@@ -290,7 +290,7 @@ const Upwind = (() => {
         box.replaceChildren(Rose.svg(rose, 92), side);
     }
 
-    const buttonText = w => `${w.unsure ? '方向不確定，' : ''}看${w.estimated ? '推估的' : ''}上風範圍（${Rose.DISCLAIMER}）`;
+    const buttonText = w => `${w.unsure ? '上風範圍不確定' : w.estimated ? '推估的上風範圍' : '看上風範圍'}（${Rose.DISCLAIMER}）`;
     // 由 buildNationalPopup 呼叫：加上「上風範圍」一行；有玫瑰圖的站在趨勢區加分頁
     function decorate(box, trendBox, rec) {
         const w = plan(rec);
