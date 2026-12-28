@@ -369,6 +369,58 @@ try {
         await page.close();
     }
 
+    // ---------- 2d-2. HTTP 200 但內容異常：不可清掉既有測站 ----------
+    {
+        let mode = 'empty', natBad = false, natEmpty = false;   // 首次載入就是 0 站
+        const reply = json => ({ body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
+        const handler = (u) => {
+            const skip = Number(u.searchParams.get('$skip') || 0);
+            if (mode === 'novalue') return reply({ error: 'maintenance' });
+            if (mode === 'page2' && skip === 1000) return reply({ value: null });
+            if (mode === 'empty') return reply({ value: [] });
+            return pagedApi(MIXED)(u);
+        };
+        const natDoc = { stations: [{ id: '13', name: '古亭', county: '臺北市', aqi: 40, pm25: 12, time: new Date(FRESH).toISOString(), lat: 25.02, lng: 121.53 }] };
+        const page = await browser.newPage();
+        await page.setViewport(1366, 768);
+        await page.setRouter(makeRouter(handler, () => reply(natBad ? { message: 'error' } : natEmpty ? { stations: [] } : natDoc)));
+        await page.addInitScript(CLOCK_INIT);
+        await page.goto(server.url);
+        await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
+        await page.waitFor(`typeof syncPromise !== 'undefined' && syncPromise === null && /資料源回傳 0 站/.test(document.getElementById('station-status-summary').textContent)`, { timeout: 20000 });
+        const first = await page.evaluate(`({ size: stations.size, log: document.getElementById('station-status-summary').textContent })`);
+        check('首次載入 API 就回 0 站：說明資料源沒有資料，不顯示「同步完成」', first.size === 0 && first.log.includes('資料源回傳 0 站') && !first.log.includes('同步完成'), JSON.stringify(first));
+        const resync = async (m) => {
+            mode = m;
+            await page.evaluate(`document.getElementById('refresh-now-btn').click(); true`);
+            await page.waitFor(`syncPromise === null`, { timeout: 30000 });
+            return page.evaluate(`({ size: stations.size, markers: markersLayer.getLayers().length, nat: national.recs.length,
+                log: document.getElementById('station-status-summary').textContent, info: document.getElementById('national-info').textContent })`);
+        };
+        await resync('ok');
+        natBad = true;
+        const a = await resync('novalue');
+        check('API 回 200 但沒有測站陣列：重試後沿用上次資料，不清空地圖', a.size === 8 && a.markers === 8 && a.log.includes('沿用上次資料'), JSON.stringify(a));
+        check('國家測站回 200 但格式異常：保留上次資料並註明沿用', a.nat === 1 && a.info.includes('本次更新失敗，沿用上次資料'), JSON.stringify(a));
+        natBad = false; natEmpty = true;
+        const b = await resync('page2');
+        check('國家測站回傳空清單：保留上次資料並註明沿用', b.nat === 1 && b.info.includes('本次更新失敗，沿用上次資料'), JSON.stringify(b));
+        natEmpty = false;
+        check('第 2 頁回 200 但內容異常：保留全部測站並標示部分完成', b.size === 8 && b.log.includes('部分完成'), JSON.stringify(b));
+        const c = await resync('empty');
+        check('API 整輪回 0 站但先前有資料：沿用上次資料', c.size === 8 && c.log.includes('沿用上次資料'), JSON.stringify(c));
+        const errs = page.errors.filter(e => !/資料源回傳 0 站/.test(e));   // 首次載入 0 站會刻意 console.error 一次
+        check('回應內容異常：除了刻意模擬的 0 站之外沒有 console error', errs.length === 0, errs.join(' | '));
+        const noChart = await page.evaluate(`(async () => {
+            window.Chart = undefined; map.locate = () => map; selectedCity = '桃園市'; applyFilters(false);
+            document.getElementById('locate-btn').click();
+            try { map.fire('locationfound', { latlng: L.latLng(24.015, 121.015) }); } catch { /* 圖表失敗不可影響定位 */ }
+            await new Promise(r => setTimeout(r, 300));
+            return { marker: !!window.userMarker, popup: document.querySelector('.leaflet-popup-content')?.textContent || '' }; })()`);
+        check('圖表程式庫沒載入時，定位標記與附近摘要仍正常', noChart.marker && noChart.popup.includes('你附近的空氣'), JSON.stringify(noChart));
+        await page.close();
+    }
+
     // ---------- 2e. 分頁並行 (第 1 頁回傳 @iot.count 時) ----------
     {
         // 第 1 頁是整頁 1000 站 (並行的前提)，第 2～5 頁各 2 站，總數 4500；
@@ -533,7 +585,8 @@ try {
             // 定位後的附近空品摘要 (假定位：不呼叫瀏覽器 geolocation)
             const near = await page.evaluate(`(async () => {
                 map.closePopup(); map.locate = () => map;
-                document.getElementById('auto-play-check').checked = true; selectedQuality = '不良'; document.getElementById('quality-select').value = '不良'; applyFilters(false);   // 模擬輪播進行中
+                document.getElementById('auto-play-check').checked = true; selectedQuality = '不良'; document.getElementById('quality-select').value = '不良';   // 模擬輪播進行中，且先前選了別的縣市
+                selectedCity = '桃園市'; document.getElementById('city-select').value = '桃園市'; applyFilters(false);
                 const btn = document.getElementById('locate-btn'); btn.click(); btn.click(); btn.click();
                 const listeners = [(map._events.locationfound || []).length, (map._events.locationerror || []).length];
                 map.fire('locationfound', { latlng: L.latLng(24.015, 121.015) });
@@ -541,9 +594,11 @@ try {
                 const text = document.querySelector('.leaflet-popup-content')?.textContent || '';
                 const after = [(map._events.locationfound || []).length, (map._events.locationerror || []).length];
                 return { listeners, after, text, xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img').length,
-                    play: document.getElementById('auto-play-check').checked, q: selectedQuality, qs: document.getElementById('quality-select').value, onMap: stations.get(1).onMap };
+                    play: document.getElementById('auto-play-check').checked, q: selectedQuality, qs: document.getElementById('quality-select').value, onMap: stations.get(1).onMap,
+                    city: selectedCity, cs: document.getElementById('city-select').value };
             })()`);
             check('定位後暫停輪播、品質篩選改回「所有」，附近測站顯示在地圖上', near.play === false && near.q === '所有' && near.qs === '所有' && near.onMap === true, JSON.stringify({ play: near.play, q: near.q, qs: near.qs, onMap: near.onMap }));
+            check('定位後縣市篩選改回「所有」（先前選了別的縣市也看得到附近測站）', near.city === '所有' && near.cs === '所有' && near.onMap === true, JSON.stringify({ city: near.city, cs: near.cs, onMap: near.onMap }));
             check('定位：重複點擊不累積監聽，成功後兩種監聽都清掉', JSON.stringify(near.listeners) === '[1,1]' && JSON.stringify(near.after) === '[0,0]', JSON.stringify([near.listeners, near.after]));
             check('定位後彈出附近空品：2 公里內非異常微型感測器中位數 (排除過期) 與最近國家測站',
                 near.text.includes('你附近的空氣') && near.text.includes('2 公里內微型感測器 2 站，PM2.5 中位數 30（良好）')
@@ -785,7 +840,8 @@ try {
         const at = async iso => page.evaluate(`(() => { __setNow(Date.parse(${JSON.stringify(iso)})); updateClocks();
             return { lunar: document.getElementById('lunar-info').textContent, cd: document.getElementById('countdown-timer').textContent,
                      greet: document.getElementById('dynamic-greeting').textContent }; })()`);
-        let r = await at('2026-12-31T23:59:00+08:00');
+        // 取樣點提早 0.5 秒：剛好落在整分時，__setNow 到 updateClocks 之間幾毫秒就會變成「0分 59秒」(CI 2026-12-27 偶發失敗)
+        let r = await at('2026-12-31T23:58:59.500+08:00');
         check('2026-12-31 23:59：倒數指向 2027 且剩 1 分鐘', r.cd.includes('距離 2027') && r.cd.includes('0天 0時 1分 0秒'), r.cd);
         check('2026-12-31 23:59：無節日顯示「2026 穩定巡檢中」', r.lunar.includes('2026 穩定巡檢中'), r.lunar);
         r = await at('2027-01-01T00:00:00+08:00');

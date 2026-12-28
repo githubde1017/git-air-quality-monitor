@@ -156,7 +156,10 @@ const RETRY = { max: 3, baseMs: 1000 };
 async function fetchPageWithRetry(url, pageNo) {
     for (let attempt = 0; ; attempt++) {
         try {
-            return await fetchPage(url);
+            const json = await fetchPage(url);
+            // HTTP 200 但沒有測站陣列 (資料源故障頁)：當成失敗重試，不可當成「0 站」而把既有測站全部移除
+            if (!Array.isArray(json?.value)) throw new Error('API 回應格式異常（缺少測站資料）');
+            return json;
         } catch (e) {
             if (attempt >= RETRY.max || e.retryable === false) throw e;
             const wait = RETRY.baseMs * 2 ** attempt;
@@ -190,7 +193,7 @@ async function runSync() {
     try {
         // 第 1 頁 (含總數)
         const first = await fetchPageWithRetry(nextURL, 1);
-        const firstData = Array.isArray(first.value) ? first.value : [];
+        const firstData = first.value;
         received += firstData.length;
         nextURL = first['@iot.nextLink'] || null;
         ingestPage(firstData, gen);
@@ -215,7 +218,7 @@ async function runSync() {
                     const pageNo = skip / PAGE_SIZE + 1;
                     try {
                         const json = await fetchPageWithRetry(pageUrl(skip), pageNo);
-                        const data = Array.isArray(json.value) ? json.value : [];
+                        const data = json.value;
                         received += data.length;
                         ingestPage(data, gen);
                         pageDone(received);
@@ -247,7 +250,7 @@ async function runSync() {
 
         while (nextURL) {
             const json = await fetchPageWithRetry(nextURL, page);
-            const newData = Array.isArray(json.value) ? json.value : [];
+            const newData = json.value;
             received += newData.length;
             nextURL = json['@iot.nextLink'] || null;
 
@@ -257,6 +260,8 @@ async function runSync() {
             addLog(`📡 第 ${page} 頁同步完成 (累計 ${received} 站)...`);
             page++;
         }
+        // 整輪 0 站：視為資料源異常。先前有資料就沿用；首次載入則說明原因，不顯示「同步完成 (共 0 測站)」
+        if (received === 0) throw new Error('資料源回傳 0 站');
         removeMissingStations(gen);
         addLog(`✅ 全台同步完成 (共 ${stations.size} 測站)`);
         updateFreshness();
@@ -311,9 +316,10 @@ async function loadNational() {
     try {
         // raw.githubusercontent.com 會快取數分鐘；每 10 分鐘換一次查詢字串
         const json = await fetchPage(`${NATIONAL_URL}?t=${Math.floor(Date.now() / 600000)}`);
-        const list = Array.isArray(json?.stations) ? json.stations : [];
+        if (!Array.isArray(json?.stations)) throw new Error('國家測站資料格式異常');   // 走下方 catch：保留上次資料
+        const list = json.stations;
         const now = Date.now();
-        national.recs = list.map(s => {
+        const recs = list.map(s => {
             const time = Date.parse(String(s?.time ?? ''));
             const t = Number.isFinite(time) ? time : null;
             const val = s?.pm25 === null || s?.pm25 === undefined ? null : s.pm25;
@@ -328,9 +334,11 @@ async function loadNational() {
                 lat: Number(s?.lat), lng: Number(s?.lng)
             };
         }).filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng));
+        // 先前有資料，這次卻一站可用的都沒有：視為資料異常，走下方 catch 保留上次資料
+        if (recs.length === 0 && national.recs.length > 0) throw new Error('國家測站資料為 0 站');
         // 資料源曾整批重複 (2026-12-23 84 站變 168 筆)：同 id 只留發布時間較新的
         const uniq = new Map();
-        for (const r of national.recs) {
+        for (const r of recs) {
             const prev = uniq.get(r.id);
             if (!prev || (r.time ?? -Infinity) > (prev.time ?? -Infinity)) uniq.set(r.id, r);
         }
@@ -1143,11 +1151,13 @@ window.onload = () => {
             iconAnchor: [6, 6]
         });
         const { lat, lng } = e.latlng;
-        // 輪播會在 5 秒內把地圖移走並切換等級篩選：定位後暫停輪播、改回顯示所有等級，讓使用者看得到自己附近
+        // 輪播會在 5 秒內把地圖移走並切換等級篩選：定位後暫停輪播、改回顯示所有等級與所有縣市 (先前可能選了別的縣市)，讓使用者看得到自己附近
         pauseAutoPlay('已暫停輪播，方便查看你附近的測站');
-        if (selectedQuality !== '所有') {
-            selectedQuality = '所有';
+        const hadFilter = selectedQuality !== '所有' || selectedCity !== '所有';
+        if (hadFilter) {
+            selectedQuality = selectedCity = '所有';
             document.getElementById('quality-select').value = '所有';
+            document.getElementById('city-select').value = '所有';
             applyFilters(false);   // 不運鏡，地圖留在使用者位置
         }
         window.userMarker = L.marker(e.latlng, { icon: techIcon }).addTo(map);
@@ -1156,6 +1166,7 @@ window.onload = () => {
 
         // 2秒後恢復按鈕文字，但保留標記
         restoreLocateBtnLater();
+        if (hadFilter) updateChart();   // 放最後：圖表程式庫沒載入時，不影響定位標記與附近摘要
     }
     const LOCATE_NOTICE_MS = 30000;   // 定位失敗的說明至少留在狀態列 30 秒
     // 2 秒後恢復按鈕文字；期間又按了定位 (定位中) 就不蓋掉
