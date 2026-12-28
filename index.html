@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TWIoT PM2.5 v3.5.0</title>
+    <title>TWIoT PM2.5 v3.6.0</title>
     <link rel="icon" href="data:," />
     <!-- 第三方套件鎖定版本並加 SRI；升級時需同步更新 integrity -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -25,10 +25,13 @@
     <div id="map-container">
         <div id="countdown-timer" class="map-floating-timer"></div>
         <div id="stale-banner" class="map-stale-banner" role="alert" style="display:none;"></div>
+        <div id="rain-banner" class="map-stale-banner rain-only" role="alert" style="display:none;"></div>
         <div id="map"></div>
         <div id="legend-window" class="map-floating-legend">
             <div class="legend-header" id="legend-trigger"><span>指標圖例</span> <span>▼</span></div>
             <div id="legend-body">
+                <div id="rain-legend" class="rain-only"></div>
+                <div class="aq-only">
                 <div class="legend-item"><span class="dot green"></span> 良好 (0-35)</div>
                 <div class="legend-item"><span class="dot yellow"></span> 普通 (36-75)</div>
                 <div class="legend-item"><span class="dot orange"></span> 不良 (76-150)</div>
@@ -36,6 +39,7 @@
                 <div class="legend-item"><span class="dot gray"></span> 異常／離線／過期</div>
                 <div class="legend-item"><span class="dot national"></span> 黑框大圓：環境部國家測站</div>
                 <div class="legend-item legend-note">小點依 PM2.5（上列數字）；大圓依 AQI（50／100／150 分界）</div>
+                </div>
             </div>
         </div>
     </div>
@@ -47,7 +51,20 @@
         </div>
         
         <div class="control-panel">
-            <div class="sync-toggle-group">
+            <div class="mode-switch" role="group" aria-label="資料種類">
+                <button id="mode-air" type="button" aria-pressed="true">空品</button>
+                <button id="mode-rain" type="button" aria-pressed="false">雨量</button>
+            </div>
+
+            <div class="rain-only">
+                <div id="rain-windows" class="rain-windows" role="group" aria-label="累積時段"></div>
+                <div class="control-group rain-county">
+                    <label for="rain-county">縣市篩選</label>
+                    <select id="rain-county"><option value="所有">所有縣市</option></select>
+                </div>
+            </div>
+
+            <div class="sync-toggle-group aq-only">
                 <div class="sync-toggle-box">
                     <label class="switch"><input type="checkbox" id="auto-play-check" checked><span class="slider"></span></label>
                     <span id="play-status">系統待命</span>
@@ -55,7 +72,7 @@
                 <label class="national-toggle"><input type="checkbox" id="national-check" checked> 顯示環境部國家測站</label>
             </div>
             
-            <div class="filter-row">
+            <div class="filter-row aq-only">
                 <div class="control-group">
                     <label>縣市篩選</label>
                     <select id="city-select"><option value="所有">所有縣市</option></select>
@@ -75,18 +92,26 @@
 
             <div class="btn-grid">
                 <button id="locate-btn" class="btn-locate">📍 定位</button>
-                <button id="show-chart-btn" class="btn-chart">📊 統計</button>
-                <button id="refresh-now-btn" class="btn-refresh">⚡ 更新</button>
+                <button id="show-chart-btn" class="btn-chart aq-only">📊 統計</button>
+                <button id="refresh-now-btn" class="btn-refresh aq-only">⚡ 更新</button>
+                <button id="rain-refresh" type="button" class="btn-refresh rain-only">⚡ 更新</button>
             </div>
             
             <div class="status-console">
                 <div id="station-status-summary">系統初始化完成，準備連線...</div>
-                <div id="data-freshness" class="data-freshness">資料最新時間：同步中…</div>
-                <div id="next-sync" class="data-freshness">下次自動更新：同步中…</div>
-                <div id="national-info" class="data-freshness">環境部國家測站：同步中…</div>
+                <div id="data-freshness" class="data-freshness aq-only">資料最新時間：同步中…</div>
+                <div id="next-sync" class="data-freshness aq-only">下次自動更新：同步中…</div>
+                <div id="national-info" class="data-freshness aq-only">環境部國家測站：同步中…</div>
+                <div id="rain-info" class="data-freshness rain-only"></div>
+                <div id="rain-time" class="data-freshness rain-only"></div>
+                <div id="rain-source" class="data-freshness rain-only"></div>
             </div>
         </div>
-        <div id="station-info-list" class="station-list"></div>
+        <div id="station-info-list" class="station-list aq-only"></div>
+        <div class="rain-rank-box rain-only">
+            <div id="rain-rank-title" class="rain-rank-title"></div>
+            <ol id="rain-rank" class="rain-rank"></ol>
+        </div>
     </div>
 
     <div id="chart-floating-window" class="floating-window" style="display:none;">
@@ -104,5 +129,6 @@
     <script src="holidays.js"></script>
     <script src="solar-terms.js"></script>
     <script src="scripts.js"></script>
+    <script src="rain.js"></script>
 </body>
 </html>

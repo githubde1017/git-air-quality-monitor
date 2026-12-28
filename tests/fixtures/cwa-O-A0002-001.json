@@ -1,0 +1,758 @@
+{
+ "success": "true",
+ "result": {
+  "resource_id": "O-A0002-001"
+ },
+ "records": {
+  "Station": [
+   {
+    "StationName": "基隆",
+    "StationId": "466940",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 25.135114,
+       "StationLongitude": 121.732275
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 25.133314,
+       "StationLongitude": 121.740475
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "基隆市",
+     "TownName": "仁愛區",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 3.0
+     },
+     "Past10Min": {
+      "Precipitation": 0.0
+     },
+     "Past1hr": {
+      "Precipitation": 1.5
+     },
+     "Past3hr": {
+      "Precipitation": 3.0
+     },
+     "Past6hr": {
+      "Precipitation": 3.0
+     },
+     "Past12hr": {
+      "Precipitation": 3.0
+     },
+     "Past24hr": {
+      "Precipitation": 3.0
+     },
+     "Past2days": {
+      "Precipitation": 3.0
+     },
+     "Past3days": {
+      "Precipitation": 3.0
+     }
+    }
+   },
+   {
+    "StationName": "淡水",
+    "StationId": "466900",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 25.166689,
+       "StationLongitude": 121.440706
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 25.164889,
+       "StationLongitude": 121.448906
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "新北市",
+     "TownName": "淡水區",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 0.0
+     },
+     "Past10Min": {
+      "Precipitation": 0.0
+     },
+     "Past1hr": {
+      "Precipitation": 0.0
+     },
+     "Past3hr": {
+      "Precipitation": 0.0
+     },
+     "Past6hr": {
+      "Precipitation": 0.0
+     },
+     "Past12hr": {
+      "Precipitation": 0.0
+     },
+     "Past24hr": {
+      "Precipitation": 0.0
+     },
+     "Past2days": {
+      "Precipitation": 0.0
+     },
+     "Past3days": {
+      "Precipitation": 0.0
+     }
+    }
+   },
+   {
+    "StationName": "九份二山",
+    "StationId": "C1I230",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 23.963825,
+       "StationLongitude": 120.837072
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 23.962025,
+       "StationLongitude": 120.845272
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "南投縣",
+     "TownName": "國姓鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 0.0
+     },
+     "Past10Min": {
+      "Precipitation": 0.0
+     },
+     "Past1hr": {
+      "Precipitation": 0.0
+     },
+     "Past3hr": {
+      "Precipitation": 0.0
+     },
+     "Past6hr": {
+      "Precipitation": 0.0
+     },
+     "Past12hr": {
+      "Precipitation": 0.0
+     },
+     "Past24hr": {
+      "Precipitation": 0.0
+     },
+     "Past2days": {
+      "Precipitation": 0.5
+     },
+     "Past3days": {
+      "Precipitation": 1.0
+     }
+    }
+   },
+   {
+    "StationName": "測試大雨",
+    "StationId": "TEST01",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.1018,
+       "StationLongitude": 121.2918
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.1,
+       "StationLongitude": 121.3
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "甲鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": "12.5"
+     },
+     "Past10Min": {
+      "Precipitation": "2.0"
+     },
+     "Past1hr": {
+      "Precipitation": "41.0"
+     },
+     "Past3hr": {
+      "Precipitation": "60.5"
+     },
+     "Past6hr": {
+      "Precipitation": "70.0"
+     },
+     "Past12hr": {
+      "Precipitation": "78.0"
+     },
+     "Past24hr": {
+      "Precipitation": "79.5"
+     },
+     "Past2days": {
+      "Precipitation": "80"
+     },
+     "Past3days": {
+      "Precipitation": "80"
+     }
+    }
+   },
+   {
+    "StationName": "測試豪雨",
+    "StationId": "TEST02",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.2018,
+       "StationLongitude": 121.3918
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.2,
+       "StationLongitude": 121.4
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "乙鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 150
+     },
+     "Past10Min": {
+      "Precipitation": 8
+     },
+     "Past1hr": {
+      "Precipitation": 30
+     },
+     "Past3hr": {
+      "Precipitation": 99.5
+     },
+     "Past6hr": {
+      "Precipitation": 140
+     },
+     "Past12hr": {
+      "Precipitation": 180
+     },
+     "Past24hr": {
+      "Precipitation": 210
+     },
+     "Past2days": {
+      "Precipitation": 300
+     },
+     "Past3days": {
+      "Precipitation": 320
+     }
+    }
+   },
+   {
+    "StationName": "測試缺值",
+    "StationId": "TEST03",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.3018,
+       "StationLongitude": 121.4918
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.3,
+       "StationLongitude": 121.5
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "丙鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": -99
+     },
+     "Past10Min": {
+      "Precipitation": -99
+     },
+     "Past1hr": {
+      "Precipitation": -99
+     },
+     "Past3hr": {
+      "Precipitation": -99
+     },
+     "Past6hr": {
+      "Precipitation": -99
+     },
+     "Past12hr": {
+      "Precipitation": -99
+     },
+     "Past24hr": {
+      "Precipitation": -99
+     },
+     "Past2days": {
+      "Precipitation": -99
+     },
+     "Past3days": {
+      "Precipitation": -99
+     }
+    }
+   },
+   {
+    "StationName": "測試故障與雨跡",
+    "StationId": "TEST04",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.4018,
+       "StationLongitude": 121.5418
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.4,
+       "StationLongitude": 121.55
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "丁鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": "T"
+     },
+     "Past10Min": {
+      "Precipitation": "X"
+     },
+     "Past1hr": {
+      "Precipitation": "T"
+     },
+     "Past3hr": {
+      "Precipitation": 0.5
+     },
+     "Past6hr": {
+      "Precipitation": 0.5
+     },
+     "Past12hr": {
+      "Precipitation": 0.5
+     },
+     "Past24hr": {
+      "Precipitation": 0.5
+     },
+     "Past2days": {
+      "Precipitation": 0.5
+     },
+     "Past3days": {
+      "Precipitation": 0.5
+     }
+    }
+   },
+   {
+    "StationName": "測試六小時無雨",
+    "StationId": "TEST05",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.5018,
+       "StationLongitude": 121.5918
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.5,
+       "StationLongitude": 121.6
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "戊鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": -98
+     },
+     "Past10Min": {
+      "Precipitation": -98
+     },
+     "Past1hr": {
+      "Precipitation": -98
+     },
+     "Past3hr": {
+      "Precipitation": -98
+     },
+     "Past6hr": {
+      "Precipitation": -98
+     },
+     "Past12hr": {
+      "Precipitation": -98
+     },
+     "Past24hr": {
+      "Precipitation": -98
+     },
+     "Past2days": {
+      "Precipitation": -98
+     },
+     "Past3days": {
+      "Precipitation": -98
+     }
+    }
+   },
+   {
+    "StationName": "測試未知代碼",
+    "StationId": "TEST06",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.6018,
+       "StationLongitude": 121.6418
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.6,
+       "StationLongitude": 121.65
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "己鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 1
+     },
+     "Past10Min": {
+      "Precipitation": -998
+     },
+     "Past1hr": {
+      "Precipitation": "abc"
+     },
+     "Past3hr": {
+      "Precipitation": ""
+     },
+     "Past6hr": {
+      "Precipitation": 1
+     },
+     "Past12hr": {
+      "Precipitation": 1
+     },
+     "Past24hr": {
+      "Precipitation": 1
+     },
+     "Past2days": {
+      "Precipitation": 1
+     },
+     "Past3days": {
+      "Precipitation": 1
+     }
+    }
+   },
+   {
+    "StationName": "測試停更",
+    "StationId": "TEST07",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T12:00:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.7018,
+       "StationLongitude": 121.6918
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.7,
+       "StationLongitude": 121.7
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "庚鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 500
+     },
+     "Past10Min": {
+      "Precipitation": 50
+     },
+     "Past1hr": {
+      "Precipitation": 90
+     },
+     "Past3hr": {
+      "Precipitation": 250
+     },
+     "Past6hr": {
+      "Precipitation": 400
+     },
+     "Past12hr": {
+      "Precipitation": 500
+     },
+     "Past24hr": {
+      "Precipitation": 600
+     },
+     "Past2days": {
+      "Precipitation": 600
+     },
+     "Past3days": {
+      "Precipitation": 600
+     }
+    }
+   },
+   {
+    "StationName": "測試無WGS84",
+    "StationId": "TEST08",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.8018,
+       "StationLongitude": 121.7418
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "辛鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 9
+     },
+     "Past10Min": {
+      "Precipitation": 9
+     },
+     "Past1hr": {
+      "Precipitation": 9
+     },
+     "Past3hr": {
+      "Precipitation": 9
+     },
+     "Past6hr": {
+      "Precipitation": 9
+     },
+     "Past12hr": {
+      "Precipitation": 9
+     },
+     "Past24hr": {
+      "Precipitation": 9
+     },
+     "Past2days": {
+      "Precipitation": 9
+     },
+     "Past3days": {
+      "Precipitation": 9
+     }
+    }
+   },
+   {
+    "StationName": "<img src=x onerror=\"window.__xss=9\">站",
+    "StationId": "TEST09",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:50:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.9018,
+       "StationLongitude": 121.7918
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.9,
+       "StationLongitude": 121.8
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "<img src=y onerror=\"window.__xss=8\">縣",
+     "TownName": "壬鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 5
+     },
+     "Past10Min": {
+      "Precipitation": 0
+     },
+     "Past1hr": {
+      "Precipitation": 0
+     },
+     "Past3hr": {
+      "Precipitation": 1
+     },
+     "Past6hr": {
+      "Precipitation": 2
+     },
+     "Past12hr": {
+      "Precipitation": 3
+     },
+     "Past24hr": {
+      "Precipitation": 5
+     },
+     "Past2days": {
+      "Precipitation": 5
+     },
+     "Past3days": {
+      "Precipitation": 5
+     }
+    }
+   },
+   {
+    "StationName": "測試大雨",
+    "StationId": "TEST01",
+    "Maintainer": "測試",
+    "ObsTime": {
+     "DateTime": "2026-12-12T15:40:00+08:00"
+    },
+    "GeoInfo": {
+     "Coordinates": [
+      {
+       "CoordinateName": "TWD67",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.1018,
+       "StationLongitude": 121.2918
+      },
+      {
+       "CoordinateName": "WGS84",
+       "CoordinateFormat": "decimal degrees",
+       "StationLatitude": 24.1,
+       "StationLongitude": 121.3
+      }
+     ],
+     "StationAltitude": "0.0",
+     "CountyName": "測試縣",
+     "TownName": "甲鄉",
+     "CountyCode": "00000",
+     "TownCode": "00000000"
+    },
+    "RainfallElement": {
+     "Now": {
+      "Precipitation": 1
+     },
+     "Past10Min": {
+      "Precipitation": 1
+     },
+     "Past1hr": {
+      "Precipitation": 1
+     },
+     "Past3hr": {
+      "Precipitation": 1
+     },
+     "Past6hr": {
+      "Precipitation": 1
+     },
+     "Past12hr": {
+      "Precipitation": 1
+     },
+     "Past24hr": {
+      "Precipitation": 1
+     },
+     "Past2days": {
+      "Precipitation": 1
+     },
+     "Past3days": {
+      "Precipitation": 1
+     }
+    }
+   }
+  ]
+ }
+}

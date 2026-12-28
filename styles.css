@@ -75,6 +75,27 @@ button:hover { opacity: 0.9; transform: translateY(-1px); }
 .dot.national { width: 12px; height: 12px; background: #fff; border: 3px solid #111; box-sizing: border-box; }
 .national-toggle { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: #333; cursor: pointer; }
 
+/* 空品／雨量切換 (rain.js)：同一頁只顯示其中一種的控制項 */
+body.rain-mode .aq-only, body:not(.rain-mode) .rain-only { display: none !important; }
+body.rain-mode #stale-banner { display: none !important; }
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-bottom: 12px; border: 1px solid #2c3e50; border-radius: 6px; overflow: hidden; }
+.mode-switch button { border-radius: 0; background: #fff; color: #2c3e50; }
+.mode-switch button[aria-pressed="true"] { background: #2c3e50; color: #fff; }
+.mode-switch button:hover { transform: none; }
+.rain-windows { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+.rain-windows button { min-width: 0; padding: 9px 2px; background: #eaf2f8; color: #1b4f72; }
+.rain-windows button[aria-pressed="true"] { background: #1b4f72; color: #fff; }
+.rain-county { margin-bottom: 12px; }
+body.rain-mode .btn-grid { grid-template-columns: 1fr 1fr; }
+.rain-rank-title { font-weight: bold; font-size: 14px; color: #2c3e50; margin: 4px 0 8px; }
+.rain-rank { list-style: none; margin: 0; padding: 0; }
+.rain-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: 6px; align-items: center; width: 100%; padding: 8px 10px; margin-bottom: 6px; background: #fff; color: #333; border: 1px solid #eee; border-left: 5px solid; text-align: left; font-weight: normal; }
+.rain-no { grid-row: 1 / 3; color: #5d6d7e; font-weight: bold; }
+.rain-name { font-weight: bold; overflow-wrap: anywhere; }
+.rain-place { grid-column: 2; font-size: 12px; color: #666; overflow-wrap: anywhere; }
+.rain-mm { grid-column: 3; grid-row: 1 / 3; font-weight: bold; white-space: nowrap; }
+.rain-empty { padding: 12px; color: #666; font-size: 13px; }
+
 /* 手機版適配 */
 @media (max-width: 768px) {
     body { flex-direction: column; }
