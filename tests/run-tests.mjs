@@ -13,6 +13,7 @@ import { upwindChecks } from './upwind-page.mjs';
 import { locateChecks } from './locate.mjs';
 import { windToolChecks } from './wind-tool.mjs';
 import { windPageChecks } from './wind-page.mjs';
+import { countyFrameChecks } from './county-frame.mjs';
 import { rainToolChecks } from './rain-tool.mjs';
 import { rainForecastChecks } from './rain-forecast-tool.mjs';
 import { rainPageChecks, rainLayoutChecks } from './rain-page.mjs';
@@ -1009,6 +1010,7 @@ try {
         await upwindChecks(ctx);
         await windPageChecks(ctx);
         await locateChecks(ctx);
+        await countyFrameChecks(ctx);
         await rainPageChecks(ctx);
         const saveScreenshot = process.argv.includes('--save-screenshots')
             ? async (page, name) => writeFile(path.join(ROOT, '02_data', `screenshot_${name}.png`), await page.screenshot()) : null;
