@@ -144,6 +144,20 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
         await p3.close();
     }
 
+    // 輪播飛行途中拖曳地圖：圓點要和底圖對齊
+    const p4 = await openPage(pages, { national: nationalApi(doc), rose });
+    await p4.waitFor(waitDone);
+    const mouse = (type, x, y) => p4.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+    await p4.evaluate(`map.setView([25, 121.3], 9, { animate: false }); map.flyTo([24.5, 121], 13, { duration: 3 }); true`);
+    await wait(900);
+    await mouse('mousePressed', 400, 400);
+    for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', 400 - 20 * i, 400); await wait(20); }
+    await mouse('mouseReleased', 240, 400);
+    await wait(1500);
+    const off = await p4.evaluate(`(() => { let far = 0, n = 0; map.eachLayer(l => { if (l instanceof L.CircleMarker && l._point) { n++; far = Math.max(far, l._point.distanceTo(map.latLngToLayerPoint(l.getLatLng()))); } }); return { n, far: Math.round(far), zoom: map.getZoom() }; })()`);
+    ck('飛行途中拖曳地圖後，圓點仍和底圖對齊', off.n > 0 && off.far <= 1 && Number.isInteger(off.zoom), JSON.stringify(off));
+    await p4.close();
+
     // ---- 玫瑰圖還沒發布 ----
     const p2 = await openPage(pages, { national: nationalApi(doc), rose: () => ({ status: 404, body: 'not found' }) });
     await p2.waitFor(waitDone);

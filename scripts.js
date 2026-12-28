@@ -585,6 +585,9 @@ function nationalPopupSize() {
     return { minWidth: Math.min(250, maxWidth), maxWidth, maxHeight: Math.max(180, y - (compact ? 46 : 60)), autoPanPaddingTopLeft: roomy ? [5, 65] : [5, 5] };
 }
 
+// 輪播飛行途中拖曳地圖，Leaflet 會停在非整數縮放層級且不重畫 canvas，圓點和底圖錯開：拖曳結束時補到整數層級
+map.on('dragend', () => { const z = map.getZoom(); if (!Number.isInteger(z)) map.setZoom(Math.round(z), { animate: false }); });
+
 // 小地圖上，倒數計時、過期警示與圖例會蓋住彈窗：國家測站彈窗開著時先藏起來 (雨量彈窗由 rain.js 處理)
 map.on('popupopen popupclose', e => {
     const { x, y } = map.getSize();
