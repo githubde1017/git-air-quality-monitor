@@ -1,4 +1,4 @@
-# TWIoT PM2.5 科技巡檢系統 (v3.9.0)
+# TWIoT PM2.5 科技巡檢系統 (v3.10.0)
 
 ## 📋 系統簡介
 
@@ -10,7 +10,9 @@
 
 在 **v3.8.0** 版本中，國家測站加上風向箭頭、各項污染物數值與 24 小時趨勢圖。
 
-在 **v3.9.0** 版本中，國家測站加上上風範圍與歷史風向，提示高濃度時的風從哪裡來（方向提示，不是污染源判定）。
+在 **v3.9.0** 版本中，點國家測站會畫出上風範圍，提示現在的風從哪裡來（方向提示，不是污染源判定）。
+
+在 **v3.10.0** 版本中，高雄市 13 個國家測站的彈窗加上「歷史風向」，看過去哪個風向較常伴隨高濃度。
 
 ---
 
@@ -58,16 +60,26 @@
 * 趨勢步驟失敗或逾時不影響即時資料，趨勢沿用上一版。網頁和資料檔更新時間不同步也沒關係：舊網頁會忽略新欄位，新網頁讀到舊資料檔時不顯示新欄位。
 * 在 main 以外的分支手動執行「環境部國家測站資料」，結果會發布到 `moenv-data-preview`，不影響網站。
 
-### 2b-3. 上風範圍與歷史風向（v3.9.0）
+### 2b-3. 上風範圍（v3.9.0）
 
 > 只提示方向，**不是污染源判定**：沒有距離、排放量或因果關係，網頁上不列任何工廠名稱。
 
-* **上風範圍**：點國家測站後，地圖上畫出風吹來的那一側（來向左右各 30 度，半徑是風速 × 1 小時，限制在 2–10 公里）。測站 PM2.5 達 35 μg/m³ 時，圈出範圍內也偏高的微型感測器（達 35，且達 10 公里內中位數的 1.5 倍）。按彈窗的「看上風範圍」會關掉彈窗並移到整個範圍。
+* 點國家測站後，地圖上畫出風吹來的那一側：來向左右各 30 度，半徑是風速 × 1 小時，限制在 2–10 公里。
+* 測站 PM2.5 達 35 μg/m³ 時，圈出範圍內也偏高的微型感測器（達 35，且達 10 公里內中位數的 1.5 倍）。
+* 按彈窗的「看上風範圍」會關掉彈窗並移到整個範圍；按說明框的 × 收掉。
 * 風速低於 1 m/s、沒有風向或資料過期時不畫，彈窗會說明原因。
-* **歷史風向**：彈窗的分頁，用過去資料算「哪個風向較常伴隨高濃度」（CPF 玫瑰圖，16 方位），可選 PM2.5、SO₂、NO₂ 與季節。目前只有高雄市 13 站；讀 `rose-data` 分支，檔案不存在時不顯示分頁，其他功能照常。
-* **預設看當季**：全年的圖會混進季節差異。以高雄 2023/12–2026/11 的資料，PM2.5 全年有 10 站「明顯偏北風」，只看冬季是 0 站，所以全年的北風訊號主要是季節造成的。
-* SO₂ 的歷史資料集在 2025/04 以前是空值，期間較短；網頁會寫出每張圖實際的期間。門檻只有約 2 ppb，「偏高」不等於超標。
-* 上風範圍的角度、半徑與門檻是起始值，還沒用實際事件校正。
+* 角度、半徑與門檻是起始值，不是法規或文獻值，還沒用實際事件校正。
+* 只用原本就在抓的資料，不增加任何下載。
+
+### 2b-4. 歷史風向（v3.10.0）
+
+> 只提示方向，**不是污染源判定**：沒有距離、排放量或因果關係。
+
+* 彈窗的「歷史風向」分頁，用環境部歷史資料集 `aqx_p_488` 算「哪個風向較常伴隨高濃度」（CPF 玫瑰圖，16 方位），可選 PM2.5、SO₂、NO₂ 與季節。目前只有高雄市 13 站，其他測站不顯示這個分頁。
+* 扇形方向是風的來向，長度是該風向的高濃度小時比例；虛線圓是平均，橘色是明顯高於平均的風向（16 個風向同時 95% 信賴區間）。「高濃度」是該站該季第 75 百分位以上，是和自己比，**不等於超標**（SO₂ 只有約 2 ppb）。風速低於 1 m/s 的小時不列入，少於 30 小時的風向留空。
+* **預設看當季**：全年的圖會混進季節差異。高雄 2023/12–2026/11 的 PM2.5，全年有 10 站偏北風，只看冬季是 0 站。
+* SO₂ 的歷史資料在 2025/04 以前是空值，期間較短；每張圖會寫出實際期間。
+* 資料是固定的歷史統計，放在 `rose-data` 分支，不會自動更新；點測站時才下載目錄，點分頁才下載該站的圖。檔案不存在時不顯示分頁，其他功能照常。計算程式在分支 `claude/source-analysis` 的 `source-analysis/`。
 
 ### 2c. 雨量圖層（v3.6.0 累積雨量、v3.7.0 預報）
 
@@ -134,7 +146,7 @@
 * `scripts.js`: 核心邏輯層，負責 API 數據抓取、重試與自動更新、時效判定、人文時鐘及圖表交互。
 * `rain.js`: 雨量圖層：空品／雨量切換、時段、排行、彈窗與過期判定。
 * `upwind.js`: 國家測站的上風範圍與「歷史風向」分頁。
-* `rose.js`: 玫瑰圖畫法，網站和本機分析頁共用。
+* `rose.js`: 玫瑰圖畫法。
 * `holidays.js`: 國定假日資料（由工具產生，勿手動編輯）。
 * `solar-terms.js`: 二十四節氣天文演算法。
 * `tools/update-holidays.mjs`: 國定假日年度更新工具。
@@ -146,9 +158,6 @@
 * `tools/lib/cwa.mjs`: 兩支氣象署工具共用的下載、重試與授權碼遮蔽。
 * `tools/demo-rain.mjs`: 雨量圖層一鍵 demo（測試資料，不需授權碼）。
 * `.github/workflows/rain-data.yml`: 抓雨量與預報並發布到 `rain-data` 分支。
-* `source-analysis/`: 本機污染源分析（FastAPI、PostGIS、Docker Compose）。
-* `tools/publish-roses.mjs`、`tools/smoke-source.mjs`: 玫瑰圖發布（預設只檢查）與本機服務冒煙測試。
-* `.github/workflows/source-analysis.yml`: 從零建起本機分析服務並測試，不部署。
 * `.github/workflows/ci.yml`: 每次 push／PR 跑功能測試；main 通過且 Pages 來源為 GitHub Actions 時部署網站。
 * `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。`tests/fixtures/moenv-aqx_p_*-real-20261228.json.gz` 是 2026-12-28 21 時的即時與歷史真實回應（歷史只留用到的欄位）。`tests/fixtures/cwa-O-A0002-001.json` 是雨量測試資料：前 3 站的座標與雨量取自氣象署網站 2026-12-25 的 XML 範例，其餘「測試」站為手寫；欄位名稱已與 2026-12-28 真實回應一致（6 小時欄位是 `Past6Hr`，大小寫與其他時段不同，程式取值不分大小寫）。`tests/fixtures/cwa-*-real-20261228.json.gz` 是 2026-12-28 19:16 取得的三份真實回應（雨量觀測、雷達估計、鄉鎮機率），用來驗證解析與對位。
 * `02_data/`: 驗證紀錄、效能數據與截圖。
@@ -166,7 +175,6 @@
 前置條件：Node 22 以上（使用內建 WebSocket）與本機 Microsoft Edge（預設路徑找不到時設定環境變數 `EDGE_PATH`）。不需安裝任何套件；第一次執行會從 CDN 下載 Leaflet／Chart.js 到 `tests/.cache/`（已排除於版控），並以 `index.html` 的 SRI 比對。
 
 ```
-.\run-all-tests.ps1                                        # 一鍵全部：後端 (Docker)、冒煙、網頁；只跑網頁加 -SkipBackend
 node tests/run-tests.mjs                                   # 功能測試（假 API 資料、時鐘與時區模擬、節氣與假日比對官方表、國家測站與雨量的工具／workflow／圖層）
 node tests/run-tests.mjs --save-screenshots                # 同上，另把雨量與國家測站版面截圖 (1280／375／320 px) 存到 02_data/
 node tests/moenv-history-tool.mjs                          # 只測國家測站新欄位與 24 小時趨勢工具，不需要瀏覽器
@@ -178,7 +186,7 @@ node tests/record-api.mjs <資料夾>                          # 錄製真實 AP
 node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
 ```
 
-**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`moenv-data-preview`、`rain-data`、`rain-data-preview`、`rose-data`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs --save-screenshots`，雨量與國家測站版面截圖存成該次執行的附件 `rain-screenshots`（保留 14 天）。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`rain.js`、`rose.js`、`upwind.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 8 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
+**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`moenv-data-preview`、`rain-data`、`rain-data-preview`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs --save-screenshots`，雨量與國家測站版面截圖存成該次執行的附件 `rain-screenshots`（保留 14 天）。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`rain.js`、`rose.js`、`upwind.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 8 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
 
 ### 本機污染源分析（第 2 層，`source-analysis/`）
 
@@ -260,9 +268,9 @@ docker compose exec app python -m app.cli all      # 匯入、計算、輸出到
   * Android 回報修正（2026-12-28）：定位只試一次、只等 10 秒就逾時 → 逾時後改用高精度再試一次；失敗說明改為中文並寫出可以怎麼做；顯示位置誤差；手機上定位彈窗不再被圖例蓋住。
 * **v3.9.0**（2026-12）:
   * 點國家測站時畫出上風範圍，並圈出範圍內也偏高的感測器；弱風、缺風向或資料過期時不畫並說明。
-  * 國家測站彈窗加上「歷史風向」分頁（高雄市 13 站，需先發布 `rose-data`）。
-  * 新增本機污染源分析 `source-analysis/` 與一鍵測試 `run-all-tests.ps1`。
   * 手機高度 700 px 以下時縮小測站彈窗的字級與間距；電腦版彈窗不再被倒數計時蓋住。
+* **v3.10.0**（2026-12）:
+  * 高雄市 13 個國家測站的彈窗加上「歷史風向」分頁（方向提示，不是污染源判定）。
 
 ---
 

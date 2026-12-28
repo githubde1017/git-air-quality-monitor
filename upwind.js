@@ -1,4 +1,4 @@
-// --- 上風範圍與歷史污染玫瑰圖 (v3.9.0) ---
+// --- 上風範圍與歷史污染玫瑰圖 (v3.10.0) ---
 // 點國家測站時，用最近一小時的風往來向畫扇形，標出範圍內也偏高的微型感測器。這是方向提示，不是污染源判定。
 // 沿用 scripts.js 的 map、national、stations、windText、isStale、nationalRepo、fetchPage；畫法在 rose.js。
 const Upwind = (() => {
