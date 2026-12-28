@@ -74,11 +74,11 @@ await ensureCdnCache();
 const server = await startServer(ROOT);
 const browser = await launchBrowser();
 
-async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast, history } = {}) {
+async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast, history, rose } = {}) {
     const page = await browser.newPage();
     if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
     await page.setViewport(1366, 768);
-    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast, history));
+    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast, history, rose));
     await page.addInitScript(CLOCK_INIT);
     await page.goto(server.url);
     if (closeModal) await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
@@ -92,8 +92,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.9.0', /<title>[^<]*v3\.9\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.9.0)', /^# .*v3\.9\.0/m.test(readme));
+        check('index.html 標題為 v3.10.0', /<title>[^<]*v3\.10\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.10.0)', /^# .*v3\.10\.0/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);

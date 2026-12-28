@@ -1,15 +1,37 @@
-// 上風範圍 (需要瀏覽器)。由 run-tests.mjs 呼叫；結果寫到 02_data/upwind_cases.csv 與 web_check.md。
+// 上風範圍與歷史玫瑰圖 (需要瀏覽器)。由 run-tests.mjs 呼叫；結果寫到 02_data/upwind_cases.csv 與 web_check.md。
 import { writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { nationalApi } from './lib/routes.mjs';
 
 const HOUR = 3600 * 1000;
 const KM_LAT = 1 / 110.57, wait = ms => new Promise(r => setTimeout(r, ms));
 const DISCLAIMER = '方向提示，不是污染源判定';
+const json = v => ({ body: JSON.stringify(v), headers: { 'Content-Type': 'application/json' } });
+
+// 固定的玫瑰圖：西北 (14) 明顯偏多，南 (8) 樣本不足
+export function fakeRoseFile(id) {
+    const rose = (pollutant, season) => ({
+        pollutant, season, period_start: pollutant === 'so2' ? '2025-04-01' : '2023-12-01', period_end: '2026-11-30', threshold: 25,
+        sectors: Array.from({ length: 16 }, (_, sector) => sector === 8 ? { sector, n: 12, cpf: null, ci_low: null, ci_high: null }
+            : sector === 14 ? { sector, n: 900, cpf: 0.6, ci_low: 0.52, ci_high: 0.68 } : { sector, n: 1000, cpf: 0.2, ci_low: 0.14, ci_high: 0.26 })
+    });
+    return { schema_version: 1, station_id: `moenv:${id}`, period_start: '2023-12-01', period_end: '2026-11-30', source: 'test', disclaimer: DISCLAIMER,
+        roses: ['pm25', 'so2', 'no2'].flatMap(p => ['all', 'spring', 'summer', 'autumn', 'winter'].map(s => rose(p, s))) };
+}
 
 export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitDone }) {
     const log = [];
     const ck = (name, ok, detail = '') => { log.push([name, !!ok]); check(name, ok, detail); };
+
+    // ---- 玫瑰圖共用程式 (不需要瀏覽器) ----
+    const Rose = createRequire(import.meta.url)(path.join(ROOT, 'rose.js'));
+    const f = fakeRoseFile('1').roses[0], a = Rose.analyze(f);
+    ck('玫瑰圖：整體比例依小時數加權，只有信賴區間下限高於整體的風向算明顯', Math.abs(a.base - (900 * 0.6 + 14000 * 0.2) / 14900) < 1e-9 && JSON.stringify(a.flagged) === '[14]' && Rose.text(f) === '高濃度較常伴隨西北風', JSON.stringify(a));
+    ck('玫瑰圖：全部樣本不足、或沒有明顯風向時照實說', Rose.text({ ...f, sectors: f.sectors.map(s => ({ ...s, cpf: null })) }) === '樣本不足' && Rose.text({ ...f, sectors: f.sectors.map(s => ({ ...s, cpf: 0.2, ci_low: 0.1 })) }) === '高濃度沒有明顯偏向哪個風向');
+
+    const T = d => Date.parse(`${d}+08:00`);
+    ck('玫瑰圖：季節依台灣時間的月份，月底半夜不會算錯', ['2026-02-28T23:59', '2026-03-01T00:00', '2026-05-31T23:59', '2026-06-01T00:00', '2026-09-01T00:00', '2026-11-30T23:59', '2026-12-01T00:00', '2027-01-15T12:00'].map(d => Rose.seasonOf(T(d))).join() === 'winter,spring,spring,summer,autumn,autumn,winter,winter');
 
     // ---- 測試資料：1 號站在 (22.6, 120.3)，風速 2.5 m/s → 半徑 9 公里 ----
     const time = new Date(Math.floor(NOW / HOUR) * HOUR).toISOString();
@@ -23,10 +45,9 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
     });
     const sensors = [at(1, 315, 3, 70), at(2, 340, 8, 65), at(3, 300, 5, 38), at(4, 315, 9.5, 90), at(5, 350, 4, 90), at(6, 135, 3, 90), ...[7, 8, 9, 10, 11].map(i => at(i, 90 + i * 10, 4, 30)), at(20, 315, 3, 80, 24.1)];
     const pages = [{ skip: 0, json: { value: sensors } }];
-    const page = await openPage(pages, { national: nationalApi(doc) });
-    const urls = [];
-    page.on('Network.requestWillBeSent', e => urls.push(e.request.url));
-    await page.send('Network.enable');
+    const reqs = [];
+    const rose = u => { reqs.push(u.pathname.split('/').pop()); return u.pathname.endsWith('/index.json') ? json({ schema_version: 1, station_ids: ['1'] }) : u.pathname.endsWith('/1.json') ? json(fakeRoseFile('1')) : { status: 404, body: '' }; };
+    const page = await openPage(pages, { national: nationalApi(doc), rose });
     await page.waitFor(waitDone);
 
     // ---- 幾何 ----
@@ -47,10 +68,13 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
     ck(`上風範圍幾何：${rows.length} 個案例全部符合`, rows.every(r => r[4]), JSON.stringify(rows.filter(r => !r[4])));
 
     // ---- 畫在地圖上 ----
-    ck('沒點國家測站前：不畫扇形', await page.evaluate(`Upwind.current === null && !document.getElementById('upwind-chip')`));
+    ck('沒點國家測站前：不畫扇形，也不下載玫瑰圖目錄', reqs.length === 0 && await page.evaluate(`Upwind.current === null && !document.getElementById('upwind-chip')`), JSON.stringify(reqs));
     const open = id => page.evaluate(`(async () => { map.closePopup(); nationalMarkers.get('moenv-${id}').openPopup(); await new Promise(r => setTimeout(r, 700)); const c = document.getElementById('upwind-chip');
-        return { chip: c.classList.contains('open') ? c.innerText : '', paths: document.querySelectorAll('.leaflet-upwind-pane path').length, popup: document.querySelector('.leaflet-popup-content').innerText }; })()`);
+        return { chip: c.classList.contains('open') ? c.innerText : '', paths: document.querySelectorAll('.leaflet-upwind-pane path').length, popup: document.querySelector('.leaflet-popup-content').innerText, tabs: document.querySelectorAll('.nat-tabs button').length }; })()`);
     const o1 = await open('1');
+    // 目錄晚到時彈窗只重建一次 (曾經重建到停不下來，整頁當掉)
+    const builds = await page.evaluate(`(async () => { let n = 0; const real = Upwind.decorate; Upwind.decorate = (...a) => { n++; return real(...a); }; map.closePopup(); nationalMarkers.get('moenv-1').openPopup(); await new Promise(r => setTimeout(r, 600)); Upwind.decorate = real; return n; })()`);
+    ck('玫瑰圖分頁不會讓彈窗一直重建', builds >= 1 && builds <= 2, String(builds));
     // 中位數 65 (12 站中 11 站在 10 公里內)，門檻 max(35, 1.5 × 中位數)；範圍內是 1、2、3 號
     const survey = await page.evaluate(`(() => { const rec = national.recs.find(r => r.id === 'moenv-1'), s = Upwind.survey(rec, Upwind.wedge(rec), stations.values()); return { total: s.total, limit: s.limit, high: s.high.map(x => x.id).sort() }; })()`);
     const vals = [70, 65, 38, 90, 90, 90, 30, 30, 30, 30, 30].sort((x, y) => x - y), limit = Math.max(35, vals[5] * 1.5);
@@ -68,18 +92,28 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
     const gone = await page.evaluate(`(() => { const c = document.getElementById('national-check'); c.checked = false; c.onchange(); Upwind.refresh(); const a = Upwind.current; c.checked = true; c.onchange(); return a; })()`);
     ck('隱藏國家測站圖層時扇形一起收掉', gone === null);
 
+    // ---- 玫瑰圖分頁 ----
+    ck('只有目錄列出的測站才有「歷史風向」分頁；沒點分頁前不下載玫瑰圖', o1.tabs === 2 && [o2, o3, o4, o5].every(o => o.tabs === 0) && JSON.stringify(reqs) === '["index.json"]', JSON.stringify(reqs));
+    await open('1');
+    const rs = await page.evaluate(`(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); document.querySelectorAll('.nat-tabs button')[1].click(); await w(400); const q = s => document.querySelector('.nat-rose ' + s);
+        const read = () => ({ text: document.querySelector('.nat-rose').innerText, wedges: document.querySelectorAll('.nat-rose path').length, on: [...document.querySelectorAll('.nat-rose path.on')].map(p => +p.dataset.sector), trend: getComputedStyle(document.querySelector('.nat-trend')).display });
+        const a = { ...read(), season: document.querySelectorAll('.nat-rose select')[1].value }, s = q('select'); s.value = 'so2'; s.onchange(); const b = read(); document.querySelectorAll('.nat-tabs button')[0].click(); const c = getComputedStyle(document.querySelector('.nat-rose')).display + '/' + getComputedStyle(document.querySelector('.nat-trend')).display; return { a, b, c }; })()`);
+    ck('歷史風向預設看當季', rs.a.season === 'winter', rs.a.season);
+    ck('歷史風向：畫出 15 個有樣本的風向，標出西北，有期間、門檻與免責文字', rs.a.wedges === 15 && JSON.stringify(rs.a.on) === '[14]' && rs.a.trend === 'none' && ['高濃度較常伴隨西北風', '2023/12–2026/11', '25 μg/m³ 以上算高', DISCLAIMER].every(t => rs.a.text.includes(t)), JSON.stringify(rs));
+    ck('換污染物時期間與單位跟著換；切回趨勢分頁正常', rs.b.text.includes('2025/04–2026/11') && rs.b.text.includes('ppb') && rs.c === 'none/block', JSON.stringify(rs));
+
     // ---- 版面 ----
     const shot = process.argv.includes('--save-screenshots');
     for (const [w, h, mobile] of [[1280, 800, false], [375, 667, true], [320, 568, true]]) {
         await page.setViewport(w, h, mobile);
         await page.evaluate(`map.invalidateSize({ animate: false }); map.setView([22.6, 120.3], 11, { animate: false }); true`);
         await wait(300);
-        {
-            const p = await page.evaluate(`(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); map.closePopup(); const m = nationalMarkers.get('moenv-1'); m.openPopup(); await w(700);
+        for (const tab of [0, 1]) {
+            const p = await page.evaluate(`(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); map.closePopup(); const m = nationalMarkers.get('moenv-1'); m.openPopup(); await w(700); document.querySelectorAll('.nat-tabs button')[${tab}].click(); await w(500);
                 const R = e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); }, el = m.getPopup().getElement(), c = el.querySelector('.leaflet-popup-content'), k = c.getBoundingClientRect();
-                return { map: R(map.getContainer()), popup: R(el), scroll: [c.scrollHeight, c.clientHeight], title: c.querySelector('strong').getBoundingClientRect().top >= k.top - 1, covered: ['.map-floating-timer', '.map-floating-legend', '#upwind-chip'].filter(s => { const e = document.querySelector(s), st = getComputedStyle(e), q = e.getBoundingClientRect(), r = el.getBoundingClientRect(); return st.visibility !== 'hidden' && st.display !== 'none' && q.left < r.right && r.left < q.right && q.top < r.bottom && r.top < q.bottom; }), doc: document.documentElement.scrollWidth, vw: innerWidth, text: c.innerText.includes('${DISCLAIMER}'), wide: [...c.querySelectorAll('.nat-trend *, .upwind-line')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.left < k.left - 1 || b.right > k.right + 1); }).length }; })()`);
-            ck(`彈窗 ${w}×${h} ：在地圖內、不用捲動、沒有橫向捲動、標題沒被切掉、沒被其他元件蓋住、看得到免責文字`, p.popup[0] >= p.map[0] && p.popup[1] >= p.map[1] && p.popup[2] <= p.map[2] && p.popup[3] <= p.map[3] && p.scroll[0] <= p.scroll[1] && p.doc <= p.vw && p.wide === 0 && p.text && p.title && p.covered.length === 0, JSON.stringify(p));
-            if (shot) await writeFile(path.join(ROOT, '02_data', `screenshot_upwind_${w}_popup.png`), await page.screenshot());
+                return { map: R(map.getContainer()), popup: R(el), scroll: [c.scrollHeight, c.clientHeight], title: c.querySelector('strong').getBoundingClientRect().top >= k.top - 1, covered: ['.map-floating-timer', '.map-floating-legend', '#upwind-chip'].filter(s => { const e = document.querySelector(s), st = getComputedStyle(e), q = e.getBoundingClientRect(), r = el.getBoundingClientRect(); return st.visibility !== 'hidden' && st.display !== 'none' && q.left < r.right && r.left < q.right && q.top < r.bottom && r.top < q.bottom; }), doc: document.documentElement.scrollWidth, vw: innerWidth, text: c.innerText.includes('${DISCLAIMER}'), wide: [...c.querySelectorAll('.nat-rose *, .nat-tabs *, .upwind-line')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.left < k.left - 1 || b.right > k.right + 1); }).length }; })()`);
+            ck(`彈窗 ${w}×${h} ${tab ? '歷史風向' : '趨勢'}分頁：在地圖內、不用捲動、沒有橫向捲動、標題沒被切掉、沒被其他元件蓋住、看得到免責文字`, p.popup[0] >= p.map[0] && p.popup[1] >= p.map[1] && p.popup[2] <= p.map[2] && p.popup[3] <= p.map[3] && p.scroll[0] <= p.scroll[1] && p.doc <= p.vw && p.wide === 0 && p.text && p.title && p.covered.length === 0, JSON.stringify(p));
+            if (shot) await writeFile(path.join(ROOT, '02_data', `screenshot_upwind_${w}_${tab ? 'rose' : 'popup'}.png`), await page.screenshot());
         }
         const v = await page.evaluate(`(async () => { document.querySelector('button.upwind-line').click(); await new Promise(r => setTimeout(r, 900)); const b = e => e.getBoundingClientRect(), m = b(map.getContainer()), c = b(document.getElementById('upwind-chip')), hit = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
             const others = ['.map-floating-timer', '.map-floating-legend', '.leaflet-control-attribution', '.leaflet-control-zoom'].filter(s => { const e = document.querySelector(s); return e && getComputedStyle(e).visibility !== 'hidden' && hit(c, b(e)); });
@@ -91,9 +125,17 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
     // 風的資料過期：扇形自動收掉
     const stale = await page.evaluate(`(() => { __setNow(${NOW + 5 * HOUR}); Upwind.refresh(); return Upwind.current === null && document.querySelectorAll('.leaflet-upwind-pane path').length === 0; })()`);
     ck('資料過期後扇形自動收掉', stale);
-    ck('公開版沒有歷史風向：沒有分頁，也不會向 rose-data 發出請求', !urls.some(u => u.includes('rose-data')) && await page.evaluate(`!document.querySelector('.nat-tabs, .nat-rose') && typeof Rose === 'undefined' && !document.documentElement.innerHTML.includes('歷史風向')`));
-    noErrors(page, '上風範圍');
+    noErrors(page, '上風範圍與玫瑰圖');
     await page.close();
 
-    if (!process.env.AQ_ROOT) await writeFile(path.join(ROOT, '02_data', 'web_check.md'), `# 上風範圍：網頁檢查\n\n由 \`node tests/run-tests.mjs\` 產生，資料是固定的測試資料。\n\n| 項目 | 結果 |\n| --- | --- |\n${log.map(([n, ok]) => `| ${n} | ${ok ? '通過' : '未通過'} |`).join('\n')}\n`);
+    // ---- 玫瑰圖還沒發布 ----
+    const p2 = await openPage(pages, { national: nationalApi(doc), rose: () => ({ status: 404, body: 'not found' }) });
+    await p2.waitFor(waitDone);
+    const none = await p2.evaluate(`(async () => { nationalMarkers.get('moenv-1').openPopup(); await new Promise(r => setTimeout(r, 900)); return { text: document.querySelector('.leaflet-popup-content').innerText, tabs: document.querySelectorAll('.nat-tabs').length, chip: document.getElementById('upwind-chip').innerText }; })()`);
+    ck('玫瑰圖檔不存在：不顯示分頁，彈窗其他內容與上風範圍照常', none.tabs === 0 && none.text.includes('PM2.5: 60 μg/m³') && none.text.includes('24 小時趨勢') && none.chip.includes(DISCLAIMER), JSON.stringify(none));
+    const errs = p2.errors.filter(e => !e.includes('404'));
+    ck('玫瑰圖檔不存在：除了 404 本身沒有其他錯誤', errs.length === 0, errs.join(' | '));
+    await p2.close();
+
+    if (!process.env.AQ_ROOT) await writeFile(path.join(ROOT, '02_data', 'web_check.md'), `# 上風範圍與歷史玫瑰圖：網頁檢查\n\n由 \`node tests/run-tests.mjs\` 產生，資料是固定的測試資料。\n\n| 項目 | 結果 |\n| --- | --- |\n${log.map(([n, ok]) => `| ${n} | ${ok ? '通過' : '未通過'} |`).join('\n')}\n`);
 }

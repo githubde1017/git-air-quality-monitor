@@ -93,11 +93,22 @@ body.national-popup-open .map-floating-timer, body.national-popup-open .map-floa
 .nat-axis { display: flex; justify-content: space-between; font-size: 10px; color: #666; white-space: nowrap; }
 .legend-arrow { flex: none; width: 12px; height: 14px; margin-right: 6px; }
 
-/* 上風範圍 (upwind.js) */
+/* 上風範圍與歷史玫瑰圖 (upwind.js) */
 .legend-wedge { flex: none; width: 12px; height: 12px; margin-right: 6px; box-sizing: border-box; border: 2px dashed #6a1b9a; background: rgba(142, 36, 170, 0.16); }
 .upwind-line { font-size: 12px; color: #555; }
 button.upwind-line { display: block; width: 100%; padding: 5px 6px; margin-top: 4px; font-size: 12px; font-weight: bold; text-align: center; background: #f3e5f5; color: #4a148c; border: 1px solid #ce93d8; border-radius: 4px; }
 button.upwind-line:hover { transform: none; }
+.nat-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 6px; border: 1px solid #2c3e50; border-radius: 4px; overflow: hidden; }
+.nat-tabs button { padding: 4px 2px; font-size: 12px; border-radius: 0; background: #fff; color: #2c3e50; }
+.nat-tabs button[aria-pressed="true"] { background: #2c3e50; color: #fff; }
+.nat-tabs button:hover { transform: none; }
+.nat-tabs + .nat-trend { border-top: 0; margin-top: 2px; min-height: 94px; }
+.nat-rose { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; align-items: center; min-height: 94px; margin-top: 4px; font-size: 12px; }
+.nat-rose[hidden], .nat-trend[hidden] { display: none; }
+.rose-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.rose-pick select { min-width: 0; width: 100%; padding: 2px; font-size: 12px; }
+.rose-main { margin-top: 3px; font-weight: bold; line-height: 1.3; }
+.rose-sub { display: block; font-size: 11px; color: #555; line-height: 1.3; }
 #upwind-chip { display: none; position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(430px, calc(100% - 380px)); padding: 8px 34px 8px 12px; background: #fff; color: #222; border: 2px solid #6a1b9a; border-radius: 8px; z-index: 1000; font-size: 13px; line-height: 1.45; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
 #upwind-chip.open { display: block; }
 #upwind-chip strong { color: #4a148c; }
@@ -159,6 +170,10 @@ body.rain-mode .btn-grid { grid-template-columns: 1fr 1fr; }
     .nat-box .nat-trend { min-height: 80px; margin-top: 3px; padding-top: 2px; }
     .nat-box .nat-note, .nat-box .nat-cap { line-height: 1.15; }
     .nat-box button.upwind-line { padding: 4px 2px; margin-top: 3px; font-size: 11.5px; }
+    .nat-box .nat-tabs { margin-top: 3px; }
+    .nat-box .nat-tabs button { padding: 3px 2px; }
+    .nat-box .nat-tabs + .nat-trend { min-height: 91px; }
+    .nat-box .nat-rose { grid-template-columns: 84px minmax(0, 1fr); min-height: 80px; margin-top: 2px; }
 }
 
 /* 定義光圈擴散動畫 */
