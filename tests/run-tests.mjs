@@ -8,6 +8,7 @@ import { startServer } from './lib/server.mjs';
 import { ensureCdnCache, cdnSriMap, makeRouter, pagedApi, nationalApi } from './lib/routes.mjs';
 import { normalize } from '../tools/fetch-moenv.mjs';
 import { rainToolChecks } from './rain-tool.mjs';
+import { rainForecastChecks } from './rain-forecast-tool.mjs';
 import { rainPageChecks, rainLayoutChecks } from './rain-page.mjs';
 
 // AQ_ROOT 可指向其他版本的網站資料夾 (例如舊版) 做對照
@@ -69,11 +70,11 @@ await ensureCdnCache();
 const server = await startServer(ROOT);
 const browser = await launchBrowser();
 
-async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain } = {}) {
+async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast } = {}) {
     const page = await browser.newPage();
     if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
     await page.setViewport(1366, 768);
-    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain));
+    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast));
     await page.addInitScript(CLOCK_INIT);
     await page.goto(server.url);
     if (closeModal) await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
@@ -87,8 +88,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.6.0', /<title>[^<]*v3\.6\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.6.0)', /^# .*v3\.6\.0/m.test(readme));
+        check('index.html 標題為 v3.7.0', /<title>[^<]*v3\.7\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.7.0)', /^# .*v3\.7\.0/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -994,6 +995,7 @@ try {
     // ---------- 1c／2f. 雨量：抓取工具與 workflow、網頁圖層 ----------
     if (!process.env.AQ_ROOT) {
         await rainToolChecks(check);
+        await rainForecastChecks(check);
         const ctx = { ROOT, NOW, openPage, check, noErrors, waitDone: DONE, pages: MIXED };
         await rainPageChecks(ctx);
         const saveScreenshot = process.argv.includes('--save-screenshots')

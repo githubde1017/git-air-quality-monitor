@@ -1,4 +1,4 @@
-// 雨量圖層一鍵 demo：不需要授權碼、不需要安裝套件。用程式產生約 1,300 站的測試雨量，走正式的整理流程，再開本機網站。
+// 雨量圖層一鍵 demo：不需要授權碼、不需要安裝套件。用程式產生約 1,300 站的測試雨量與測試預報，走正式的整理流程，再開本機網站。
 // 用法：node tools/demo-rain.mjs [--port 8787]     按 Ctrl+C 結束
 //       node tools/demo-rain.mjs --check           開站後自動驗證首頁與雨量資料，印出結果後結束
 // 頁面上會固定顯示「測試資料」。空品資料仍照常讀取線上真實資料。
@@ -7,18 +7,22 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalize } from './fetch-rain.mjs';
+import { buildDoc } from './fetch-rain-forecast.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATIONS = 1300;
 const FILES = { '/': 'index.html', '/index.html': 'index.html', '/scripts.js': 'scripts.js', '/rain.js': 'rain.js', '/styles.css': 'styles.css', '/holidays.js': 'holidays.js', '/solar-terms.js': 'solar-terms.js' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const DATA_PATH = '/demo/rain-stations.json';
+const FORECAST_PATH = '/demo/rain-forecast.json';
 
 // 台灣本島概略輪廓 [緯度, 經度]，只用來撒測試站
 const OUTLINE = [[25.28, 121.55], [25.0, 121.98], [24.6, 121.85], [24.0, 121.6], [23.1, 121.38], [22.7, 121.1], [21.95, 120.83], [22.5, 120.38], [23.1, 120.1], [23.8, 120.22], [24.4, 120.62], [25.05, 121.1]];
 // 縣市概略中心，測試站歸到最近的一個 (不是真實行政界線)
 const COUNTIES = [['基隆市', 25.13, 121.74], ['臺北市', 25.08, 121.56], ['新北市', 24.95, 121.55], ['桃園市', 24.9, 121.25], ['新竹縣', 24.7, 121.13], ['苗栗縣', 24.5, 120.93], ['臺中市', 24.22, 120.95],
     ['彰化縣', 23.98, 120.48], ['南投縣', 23.85, 120.97], ['雲林縣', 23.7, 120.38], ['嘉義縣', 23.45, 120.55], ['臺南市', 23.15, 120.33], ['高雄市', 22.98, 120.65], ['屏東縣', 22.5, 120.63], ['宜蘭縣', 24.6, 121.65], ['花蓮縣', 23.75, 121.4], ['臺東縣', 22.95, 121.1]];
+
+const blob = (lat, lng, a, b, r) => Math.exp(-((lat - a) ** 2 + (lng - b) ** 2) / (2 * r * r));
 
 function rng(seed) {
     let s = seed >>> 0;
@@ -38,7 +42,6 @@ function inside(lat, lng) {
 export function demoRaw(now = Date.now(), count = STATIONS) {
     const rand = rng(20261225);
     const obs = new Date(Math.floor(now / 600000) * 600000 - 600000 + 8 * 3600000).toISOString().slice(0, 19) + '+08:00';
-    const blob = (lat, lng, a, b, r) => Math.exp(-((lat - a) ** 2 + (lng - b) ** 2) / (2 * r * r));
     const Station = [];
     while (Station.length < count) {
         const lat = 21.9 + rand() * 3.4, lng = 120.0 + rand() * 2.0;
@@ -67,8 +70,32 @@ export function demoDoc(now = Date.now()) {
     };
 }
 
+// 測試預報：雨區往西南移動的雷達格點，加上每個縣市一組降雨機率 (demo 不細分鄉鎮)
+export function demoForecast(now = Date.now()) {
+    const issued = Math.floor(now / 600000) * 600000 - 600000;
+    const grid = { lng0: 118, lat0: 20, res: 0.0125, nx: 441, ny: 561, issued, values: [] };
+    for (let j = 0; j < grid.ny; j++) {
+        for (let i = 0; i < grid.nx; i++) {
+            const lat = grid.lat0 + j * grid.res, lng = grid.lng0 + i * grid.res;
+            const mm = 45 * blob(lat, lng, 24.6, 121.55, 0.25) + 14 * blob(lat, lng, 22.7, 120.6, 0.18);
+            grid.values.push(mm < 0.1 ? -99 : Math.round(mm * 10) / 10);
+        }
+    }
+    const start = Math.floor(now / (3 * 3600000)) * 3 * 3600000;
+    const towns = COUNTIES.map(([name, lat, lng], c) => ({
+        code: `DEMO${c}`, name: `${name}（測試）`, lat, lng,
+        pop: Array.from({ length: 32 }, (_, k) => Math.max(0, Math.min(90, Math.round((45 + 40 * Math.sin((k + c) / 4) - c) / 10) * 10)))
+    }));
+    const index = {};
+    for (const s of normalize(demoRaw(now), now).stations) {
+        const t = COUNTIES.findIndex(c => c[0] === s.county);
+        index[s.id] = { lat: s.lat, lng: s.lng, lat67: s.lat + 0.0018, lng67: s.lng - 0.0081, townCode: `DEMO${t}` };
+    }
+    return { ...buildDoc({ index, grid, pop: { start, towns }, now }), source: '測試資料（程式產生，非真實預報）' };
+}
+
 export async function startDemo(port = 0) {
-    const badge = '<div style="position:fixed;right:8px;top:8px;z-index:4000;background:#b7410e;color:#fff;padding:4px 10px;border-radius:4px;font-size:13px;font-weight:bold;pointer-events:none">雨量為測試資料</div>';
+    const badge = '<div style="position:fixed;right:8px;top:8px;z-index:4000;background:#b7410e;color:#fff;padding:4px 10px;border-radius:4px;font-size:13px;font-weight:bold;pointer-events:none">雨量與預報為測試資料</div>';
     const server = http.createServer(async (req, res) => {
         const p = new URL(req.url, 'http://x').pathname;
         try {
@@ -76,11 +103,15 @@ export async function startDemo(port = 0) {
                 res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
                 return res.end(JSON.stringify(demoDoc()));   // 每次重算時間，頁面開著也不會變過期
             }
+            if (p === FORECAST_PATH) {
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+                return res.end(JSON.stringify(demoForecast()));
+            }
             const file = FILES[p];
             if (!file) { res.writeHead(404); return res.end('not found'); }
             let body = await readFile(path.join(ROOT, file), 'utf8');
             if (file === 'index.html') {
-                body = body.replace('<script src="rain.js">', `<script>window.RAIN_DATA_URL = ${JSON.stringify(DATA_PATH)};</script>\n    <script src="rain.js">`)
+                body = body.replace('<script src="rain.js">', `<script>window.RAIN_DATA_URL = ${JSON.stringify(DATA_PATH)}; window.RAIN_FORECAST_URL = ${JSON.stringify(FORECAST_PATH)};</script>\n    <script src="rain.js">`)
                     .replace('<body>', `<body>${badge}`);
             }
             res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)], 'Cache-Control': 'no-store' });
@@ -111,8 +142,9 @@ if (isMain) {
         const home = await fetch(demo.url);
         const html = await home.text();
         const doc = await (await fetch(new URL(DATA_PATH, demo.url))).json();
-        const ok = home.status === 200 && html.includes('RAIN_DATA_URL') && doc.count === STATIONS && doc.stations.some(s => s.h24 >= 200);
-        console.log(`${ok ? '✅' : '❌'} 首頁 HTTP ${home.status}，測試雨量 ${doc.count} 站，${Date.now() - t0} ms`);
+        const fc = await (await fetch(new URL(FORECAST_PATH, demo.url))).json();
+        const ok = fc.nowcast && fc.pop && Object.keys(fc.stations).length === STATIONS && home.status === 200 && html.includes('RAIN_DATA_URL') && doc.count === STATIONS && doc.stations.some(s => s.h24 >= 200);
+        console.log(`${ok ? '✅' : '❌'} 首頁 HTTP ${home.status}，測試雨量 ${doc.count} 站，測試預報 ${Object.keys(fc.stations).length} 站，${Date.now() - t0} ms`);
         await demo.close();
         process.exit(ok ? 0 : 1);
     }

@@ -7,16 +7,14 @@
 // 選項：--min <站數>        有座標與時間的測站少於此數時視為異常，不寫檔、exit 1 (預設 800)
 //       --min-values <站數> 1 小時與 24 小時「都有數值」的測站下限 (預設為 --min 的 6 成)
 //       --save-raw <檔案>   另存一份原始回應，供核對欄位 (已遮蔽授權碼)
+//       --station-index <檔案> 另存測站的 TWD67 座標與鄉鎮代碼，給 fetch-rain-forecast.mjs 對位用 (不發布)
 //       --skip-if-no-key    沒有授權碼時只發警告、不寫檔、exit 0 (排程用)
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { arg, downloadJson, fail, field, key, redact, restUrl } from './lib/cwa.mjs';
 
 const DATASET = 'O-A0002-001';
-const API_BASE = process.env.CWA_API_BASE || 'https://opendata.cwa.gov.tw/api/v1/rest/datastore';
-const TIMEOUT_MS = 60000;
-const RETRIES = 3;
-const RETRY_BASE_MS = Number(process.env.CWA_RETRY_BASE_MS || 2000);
 
 // 網頁欄位 → API 的 RainfallElement 欄位與累積小時數。today (Now) 為當日 0 時起的累積
 export const WINDOWS = {
@@ -28,26 +26,6 @@ export const WINDOWS = {
     h12: { field: 'Past12hr', hours: 12 },
     h24: { field: 'Past24hr', hours: 24 }
 };
-
-const key = process.env.CWA_API_KEY || '';
-const redact = s => (key ? String(s).split(key).join('***') : String(s));
-
-function arg(name, def) {
-    const i = process.argv.indexOf(name);
-    return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
-}
-
-function fail(msg) {
-    console.error(`❌ ${redact(msg)}`);
-    process.exit(1);
-}
-
-// 欄位名稱大小寫不一 (實際回應的 6 小時欄位與其他時段寫法不同)：不分大小寫取值
-function elementOf(r, field) {
-    const el = r?.RainfallElement ?? {};
-    const k = Object.keys(el).find(x => x.toLowerCase() === field.toLowerCase());
-    return k === undefined ? undefined : el[k]?.Precipitation;
-}
 
 // 雨量值轉換。回傳 { mm, flag }：mm 為 null 表示沒有可用數值，絕不把缺值寫成 0。
 //   -99 缺值／異常 → null；X 儀器故障 → null；T 雨跡 → 0 並標 trace
@@ -106,7 +84,7 @@ export function normalize(raw, now = Date.now()) {
         };
         const notes = {};
         for (const [k, w] of Object.entries(WINDOWS)) {
-            const v = readRain(elementOf(r, w.field), w.hours);
+            const v = readRain(field(field(r?.RainfallElement, w.field), 'Precipitation'), w.hours);
             st[k] = v.mm;
             if (v.flag) {
                 flags[v.flag] = (flags[v.flag] || 0) + 1;
@@ -119,31 +97,18 @@ export function normalize(raw, now = Date.now()) {
     return { total: list.length, skipped, flags, stations: [...byId.values()] };
 }
 
-async function download() {
-    if (!key) fail('沒有設定環境變數 CWA_API_KEY（GitHub repo secret）');
-    // 授權碼放 HTTP header，不放網址，避免出現在錯誤訊息或中途的存取記錄
-    const url = `${API_BASE}/${DATASET}?format=JSON`;
-    let lastErr;
-    for (let i = 0; i < RETRIES; i++) {
-        let retryable = true;
-        try {
-            const res = await fetch(url, { headers: { Authorization: key }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-            const text = await res.text();
-            if (!res.ok) {
-                // 401／403 為授權碼錯誤，重試無益
-                retryable = res.status !== 401 && res.status !== 403;
-                throw new Error(`HTTP ${res.status}：${text.slice(0, 200)}`);
-            }
-            try { return JSON.parse(text); }
-            catch { throw new Error(`回應不是 JSON：${text.slice(0, 200)}`); }
-        } catch (e) {
-            lastErr = e;
-            console.warn(`⚠️ 第 ${i + 1} 次下載失敗：${redact(e.message)}`);
-            if (!retryable) break;
-            if (i < RETRIES - 1) await new Promise(r => setTimeout(r, RETRY_BASE_MS * 2 ** i));
-        }
+// 預報對位用：測站的 TWD67 座標 (預報格網的座標系) 與鄉鎮代碼。只列出已輸出的測站
+export function stationIndex(raw, stations) {
+    const wanted = new Map(stations.map(s => [s.id, s]));
+    const out = {};
+    for (const r of stationList(raw)) {
+        const s = wanted.get(String(r?.StationId ?? '').trim());
+        if (!s) continue;
+        const list = Array.isArray(r?.GeoInfo?.Coordinates) ? r.GeoInfo.Coordinates : [];
+        const c = list.find(x => x?.CoordinateName === 'TWD67');
+        out[s.id] = { lat: s.lat, lng: s.lng, lat67: coord(c?.StationLatitude), lng67: coord(c?.StationLongitude), townCode: String(r?.GeoInfo?.TownCode ?? '') };
     }
-    throw lastErr;
+    return out;
 }
 
 const isMain = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -158,9 +123,10 @@ if (isMain) {
         console.log('::warning::尚未設定 repo secret CWA_API_KEY，本次略過（不更新雨量資料）');
         process.exit(0);
     }
+    if (!input && !key) fail('沒有設定環境變數 CWA_API_KEY（GitHub repo secret）');
     let raw;
     try {
-        raw = input ? JSON.parse(await readFile(input, 'utf8')) : await download();
+        raw = input ? JSON.parse(await readFile(input, 'utf8')) : await downloadJson(restUrl(DATASET));
     } catch (e) {
         fail(`取得資料失敗：${e.message}`);
     }
@@ -193,5 +159,10 @@ if (isMain) {
     };
     await mkdir(path.dirname(path.resolve(out)), { recursive: true });
     await writeFile(out, JSON.stringify(doc));
+    const indexOut = arg('--station-index');
+    if (indexOut) {
+        await mkdir(path.dirname(path.resolve(indexOut)), { recursive: true });
+        await writeFile(indexOut, JSON.stringify(stationIndex(raw, stations)));
+    }
     console.log(`✅ ${stations.length} 站（原始 ${total} 筆，略過 ${skipped} 筆），最新觀測 ${latest}，特殊值次數：${flagText}，已寫入 ${out}`);
 }

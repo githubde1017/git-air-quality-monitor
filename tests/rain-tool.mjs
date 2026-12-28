@@ -103,7 +103,7 @@ export async function rainToolChecks(check) {
         const wf = await readFile(path.join(ROOT, '.github', 'workflows', 'rain-data.yml'), 'utf8');
         const wfCode = wf.replace(/#.*$/gm, '');
         check('rain-data workflow：授權碼從 secrets.CWA_API_KEY 取得，只推 rain-data 分支',
-            wf.includes('${{ secrets.CWA_API_KEY }}') && /git push -q -f \S+ rain-data\s*$/m.test(wf) && !/\b(main|gh-pages|master|moenv-data)\b/.test(wfCode));
+            wf.includes('${{ secrets.CWA_API_KEY }}') && (wfCode.match(/git push/g) || []).length === 1 && /git push -q -f \S+ "\$TARGET"\s*$/m.test(wf) && /TARGET: .*'rain-data' \|\| 'rain-data-preview'/.test(wf) && !/\b(gh-pages|master|moenv-data)\b/.test(wfCode));
         check('rain-data workflow：權限只給 job、checkout 不保留 token、沒有授權碼時略過發布',
             /^permissions: \{\}/m.test(wf) && wf.includes('persist-credentials: false') && wf.includes('--skip-if-no-key') && wf.includes("if: hashFiles('out/rain-stations.json') != ''"));
         const moenvWf = await readFile(path.join(ROOT, '.github', 'workflows', 'moenv-data.yml'), 'utf8');
