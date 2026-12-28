@@ -7,6 +7,8 @@ import { launchBrowser } from './lib/cdp.mjs';
 import { startServer } from './lib/server.mjs';
 import { ensureCdnCache, cdnSriMap, makeRouter, pagedApi, nationalApi } from './lib/routes.mjs';
 import { normalize } from '../tools/fetch-moenv.mjs';
+import { moenvHistoryChecks } from './moenv-history-tool.mjs';
+import { nationalPageChecks } from './national-page.mjs';
 import { rainToolChecks } from './rain-tool.mjs';
 import { rainForecastChecks } from './rain-forecast-tool.mjs';
 import { rainPageChecks, rainLayoutChecks } from './rain-page.mjs';
@@ -70,11 +72,11 @@ await ensureCdnCache();
 const server = await startServer(ROOT);
 const browser = await launchBrowser();
 
-async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast } = {}) {
+async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast, history } = {}) {
     const page = await browser.newPage();
     if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
     await page.setViewport(1366, 768);
-    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast));
+    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast, history));
     await page.addInitScript(CLOCK_INIT);
     await page.goto(server.url);
     if (closeModal) await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
@@ -88,8 +90,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.7.0', /<title>[^<]*v3\.7\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.7.0)', /^# .*v3\.7\.0/m.test(readme));
+        check('index.html 標題為 v3.8.0', /<title>[^<]*v3\.8\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.8.0)', /^# .*v3\.8\.0/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -180,8 +182,8 @@ try {
             await rm(tmp, { recursive: true, force: true });
         }
         const wf = await readFile(path.join(ROOT, '.github', 'workflows', 'moenv-data.yml'), 'utf8');
-        check('workflow：key 從 secrets.MOENV_API_KEY 取得，只推 moenv-data 分支',
-            wf.includes('${{ secrets.MOENV_API_KEY }}') && /git push -q -f \S+ moenv-data\s*$/m.test(wf) && !/\b(main|gh-pages|master)\b/.test(wf.replace(/^#.*$/gm, '')), '');
+        check('workflow：key 從 secrets.MOENV_API_KEY 取得，main 只推 moenv-data、其他分支只推 moenv-data-preview',
+            wf.includes('${{ secrets.MOENV_API_KEY }}') && (wf.match(/git push/g) || []).length === 1 && /git push -q -f \S+ "\$TARGET"\s*$/m.test(wf) && /TARGET: .*== 'refs\/heads\/main' && 'moenv-data' \|\| 'moenv-data-preview'/.test(wf) && !/\b(gh-pages|master|rain-data)\b/.test(wf.replace(/#.*$/gm, '')), '');
         check('workflow：權限只給 job、checkout 不保留 token、沒有 key 時略過發布',
             /^permissions: \{\}/m.test(wf) && wf.includes('persist-credentials: false') && wf.includes('--skip-if-no-key') && wf.includes("if: hashFiles('out/moenv-stations.json') != ''"), '');
         const js = await readFile(path.join(ROOT, 'scripts.js'), 'utf8');
@@ -994,9 +996,11 @@ try {
 
     // ---------- 1c／2f. 雨量：抓取工具與 workflow、網頁圖層 ----------
     if (!process.env.AQ_ROOT) {
+        await moenvHistoryChecks(check);
         await rainToolChecks(check);
         await rainForecastChecks(check);
         const ctx = { ROOT, NOW, openPage, check, noErrors, waitDone: DONE, pages: MIXED };
+        await nationalPageChecks(ctx);
         await rainPageChecks(ctx);
         const saveScreenshot = process.argv.includes('--save-screenshots')
             ? async (page, name) => writeFile(path.join(ROOT, '02_data', `screenshot_${name}.png`), await page.screenshot()) : null;

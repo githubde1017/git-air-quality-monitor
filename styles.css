@@ -75,6 +75,24 @@ button:hover { opacity: 0.9; transform: translateY(-1px); }
 .dot.national { width: 12px; height: 12px; background: #fff; border: 3px solid #111; box-sizing: border-box; }
 .national-toggle { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: #333; cursor: pointer; }
 
+/* 國家測站彈窗：污染物、風、24 小時趨勢 */
+body.national-popup-open .map-floating-timer, body.national-popup-open .map-floating-legend, body.national-popup-open .map-stale-banner { visibility: hidden; }
+.nat-obs { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; margin-top: 4px; }
+.nat-line { margin-top: 2px; }
+.nat-trend { min-height: 88px; margin-top: 6px; padding-top: 5px; border-top: 1px solid #ddd; }
+.nat-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.nat-charts > div { min-width: 0; }
+.nat-charts svg { display: block; width: 100%; height: auto; touch-action: pan-y; cursor: crosshair; }
+.nat-charts .line { fill: none; stroke: #1f6fb2; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.nat-charts .dot1, .nat-charts .mark { fill: #1f6fb2; }
+.nat-charts .mark { stroke: #fff; stroke-width: 1; }
+.nat-charts .axis { stroke: #bbb; stroke-width: 1; }
+.nat-charts .cursor { stroke: #888; stroke-width: 1; }
+.nat-note { font-size: 12px; font-weight: bold; }
+.nat-cap { font-size: 11px; color: #333; }
+.nat-axis { display: flex; justify-content: space-between; font-size: 10px; color: #666; white-space: nowrap; }
+.legend-arrow { flex: none; width: 12px; height: 14px; margin-right: 6px; }
+
 /* 空品／雨量切換 (rain.js)：同一頁只顯示其中一種的控制項 */
 body.rain-mode .aq-only, body:not(.rain-mode) .rain-only { display: none !important; }
 body.rain-mode #stale-banner { display: none !important; }

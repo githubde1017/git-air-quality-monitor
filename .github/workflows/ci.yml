@@ -6,7 +6,7 @@ name: 測試與部署
 
 on:
   push:
-    branches-ignore: [moenv-data, rain-data, rain-data-preview, gh-pages]
+    branches-ignore: [moenv-data, moenv-data-preview, rain-data, rain-data-preview, gh-pages]
   pull_request:
   workflow_dispatch:
 
@@ -34,12 +34,15 @@ jobs:
       - name: 功能測試
         run: node tests/run-tests.mjs --save-screenshots
 
-      - name: 保存雨量版面截圖
+      - name: 保存版面截圖
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rain-screenshots
-          path: 02_data/screenshot_rain_*.png
+          path: |
+            02_data/screenshot_rain_*.png
+            02_data/screenshot_national_1280.png
+            02_data/screenshot_national_3*.png
           if-no-files-found: warn
           retention-days: 14
 
