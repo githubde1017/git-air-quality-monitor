@@ -190,7 +190,8 @@ const Upwind = (() => {
             return div;
         }), close);
         chip.classList.add('open');
-        current.bounds = L.latLngBounds(pts);
+        // 不確定或推估時，把鄰站也放進畫面，看得到各站風向的差別
+        current.bounds = L.latLngBounds(w.unsure || w.estimated ? [...pts, ...w.near.map(s => [s.lat, s.lng])] : pts);
     }
 
     function clear() {
@@ -224,10 +225,15 @@ const Upwind = (() => {
         const loading = loadWind();
         select(rec);
         loading.then(() => {
-            if (current?.id === rec.id) { draw(rec); return; }
+            const popup = nationalMarkers.get(rec.id)?.getPopup(), w = plan(rec);
+            if (current?.id === rec.id) {
+                draw(rec);
+                const button = popup?.isOpen() && popup.getElement()?.querySelector('button.upwind-line');
+                if (button && w.ok) button.textContent = buttonText(w);
+                return;
+            }
             // 測站自己沒有風、鄰站的風剛到：彈窗還開著就重建一次，補上推估的扇形
-            const popup = nationalMarkers.get(rec.id)?.getPopup();
-            if (popup?.isOpen() && wedge(rec).missing && plan(rec).ok) { popup.update(); select(rec); }
+            if (popup?.isOpen() && wedge(rec).missing && w.ok) { popup.update(); select(rec); }
         });
     });
 
@@ -284,11 +290,12 @@ const Upwind = (() => {
         box.replaceChildren(Rose.svg(rose, 92), side);
     }
 
+    const buttonText = w => `${w.unsure ? '方向不確定，' : ''}看${w.estimated ? '推估的' : ''}上風範圍（${Rose.DISCLAIMER}）`;
     // 由 buildNationalPopup 呼叫：加上「上風範圍」一行；有玫瑰圖的站在趨勢區加分頁
     function decorate(box, trendBox, rec) {
         const w = plan(rec);
         box.classList.add('nat-box');
-        const line = node(w.ok ? 'button' : 'div', 'nat-line upwind-line', w.ok ? `看${w.estimated ? '推估的' : ''}上風範圍（${Rose.DISCLAIMER}）` : w.reason);
+        const line = node(w.ok ? 'button' : 'div', 'nat-line upwind-line', w.ok ? buttonText(w) : w.reason);
         if (w.ok) {
             line.type = 'button';
             line.onclick = () => {
