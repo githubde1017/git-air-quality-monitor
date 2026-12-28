@@ -20,6 +20,7 @@ PAGE = 1000
 MAX_PAGES = 100
 RETRIES = 4
 PARALLEL = 3
+EMPTY_RETRIES = 2
 
 
 class FetchError(RuntimeError):
@@ -73,6 +74,11 @@ async def fetch_month(client: httpx.AsyncClient, key: str, county: str, month: s
     rows: list[dict[str, str]] = []
     for p in range(MAX_PAGES):
         page = await _page(client, key, county, a, p * PAGE, pause)
+        for i in range(EMPTY_RETRIES):   # API 偶爾回空頁 (實測新北市 2023-12)；空的先多問幾次，免得默默少一個月
+            if page:
+                break
+            await asyncio.sleep(pause * 2**i)
+            page = await _page(client, key, county, a, p * PAGE, pause)
         rows += [r for r in page if a <= r.get("datacreationdate", "") < b]
         if len(page) < PAGE or page[-1].get("datacreationdate", "") >= b:
             return rows

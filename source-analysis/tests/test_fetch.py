@@ -57,3 +57,21 @@ async def test_errors_hide_key(monkeypatch, tmp_path) -> None:
     monkeypatch.delenv("MOENV_API_KEY")
     with pytest.raises(fetch.FetchError, match="MOENV_API_KEY"):
         await fetch.fetch("高雄市", "2026-01", "2026-01", tmp_path)
+
+
+async def test_transient_empty_page_is_retried(monkeypatch, tmp_path) -> None:
+    """API 偶爾回空陣列：重問就有，不能當成那個月沒資料；一直是空的才算真的沒有。"""
+    monkeypatch.setenv("MOENV_API_KEY", KEY)
+    data = [row("2026-01-31 21:00", "1")]
+    empties = {"left": 1}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if empties["left"]:
+            empties["left"] -= 1
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json=data)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        assert len(await fetch.fetch("新北市", "2026-01", "2026-01", tmp_path, c, pause=0)) == 1
+        empties["left"] = 99
+        assert await fetch.fetch("臺北市", "2026-01", "2026-01", tmp_path, c, pause=0) == []
