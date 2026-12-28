@@ -87,7 +87,12 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
     noErrors(page, '氣象署的風');
     await page.close();
 
-    // ---- 風資料晚到、抓不到 ----
+    // ---- 時間對不上、風資料晚到、抓不到 ----
+    const pOld = await openPage(pages, { national: nationalApi(doc), wind: () => ({ body: JSON.stringify({ ...windDoc, time: new Date(T - 2 * HOUR).toISOString() }), headers: { 'Content-Type': 'application/json' } }) });
+    await pOld.waitFor(waitDone);
+    const old = await open(pOld, 1);
+    check('氣象署的風差了 2 小時：不比對，並寫明時間', old.wedge === 1 && old.arrows.length === 0 && old.chip.includes('氣象署的風是 14:00，時間差太多，沒有比對'), JSON.stringify(old));
+    await pOld.close();
     delay = 600;
     const p2 = await openPage(pages, { national: nationalApi(doc), wind });
     await p2.waitFor(waitDone);

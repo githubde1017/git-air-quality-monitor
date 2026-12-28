@@ -49,7 +49,7 @@ const Upwind = (() => {
     }
 
     // ---- 附近的氣象署測站 ----
-    const wind = { time: null, stations: [], failed: false, loading: null, nextAt: 0 };
+    const wind = { time: null, stations: [], loading: null, nextAt: 0 };
     // 點國家測站時才下載，10 分鐘內不重抓；抓不到就沿用上次的，沒有上次就只用測站自己的風
     function loadWind() {
         if (!wind.loading && Date.now() >= wind.nextAt) {
@@ -57,8 +57,8 @@ const Upwind = (() => {
             wind.loading = fetchPage(`${WIND_URL}?t=${Math.floor(Date.now() / 600000)}`).then(j => {
                 const time = Date.parse(j?.time);
                 if (j?.schema_version !== 1 || !Array.isArray(j.stations) || !Number.isFinite(time)) throw new Error('氣象署風資料格式不符');
-                Object.assign(wind, { time, failed: false, stations: j.stations.map(([name, lat, lng, alt, ws, wd]) => ({ name, lat, lng, alt, ws, wd })) });
-            }).catch(() => { wind.failed = true; }).finally(() => { wind.loading = null; });
+                Object.assign(wind, { time, stations: j.stations.map(([name, lat, lng, alt, ws, wd]) => ({ name, lat, lng, alt, ws, wd })) });
+            }).catch(() => {}).finally(() => { wind.loading = null; });
         }
         return wind.loading ?? Promise.resolve();
     }
@@ -101,7 +101,11 @@ const Upwind = (() => {
     // 風從哪裡來的說明：哪些站、多遠、幾點
     function windSource(rec, w) {
         const own = w.estimated ? '' : `風：本站 ${hhmm(rec.time)}`;
-        if (!w.near) return `${own}；${wind.loading ? '氣象署測站比對中' : wind.failed && wind.time === null ? '氣象署風資料暫時無法取得，沒有比對' : '10 公里內沒有可比對的氣象署測站'}`;
+        if (!w.near) {
+            const why = wind.loading ? '氣象署測站比對中' : wind.time === null ? '氣象署風資料暫時無法取得，沒有比對'
+                : Math.abs(wind.time - rec.time) > WIND_GAP_MS ? `氣象署的風是 ${hhmm(wind.time)}，時間差太多，沒有比對` : '10 公里內沒有可比對的氣象署測站';
+            return `${own}；${why}`;
+        }
         const n = w.near.length, first = w.near[0], nearest = `最近 ${first.name} ${first.km.toFixed(1)} 公里`;
         if (w.estimated) return `本站沒有風向資料，由附近 ${n} 個氣象署測站推估（${hhmm(w.windTime)}，${nearest}）`;
         const count = w.similar === n ? '風向都相近' : `${w.similar ? `${w.similar} 站風向相近、` : ''}${n - w.similar} 站不同（橘色箭頭）`;
