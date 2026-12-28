@@ -438,7 +438,7 @@ const Rain = (() => {
         render();
         const pts = state.recs.filter(matches).map(r => [r.lat, r.lng]);
         if (name === '所有') map.flyTo(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
-        else if (pts.length > 0) map.flyToBounds(pts, { padding: [40, 40], maxZoom: 12 });
+        else if (pts.length > 0) map.flyToBounds(countyFrame(name, pts) ?? pts, { padding: [40, 40], maxZoom: 12 });
     }
 
     // 空品與雨量共用一張地圖：切換時只換圖層與側欄，不動空品的同步、篩選與資料

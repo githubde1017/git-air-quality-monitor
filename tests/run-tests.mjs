@@ -11,6 +11,7 @@ import { moenvHistoryChecks } from './moenv-history-tool.mjs';
 import { nationalPageChecks } from './national-page.mjs';
 import { upwindChecks } from './upwind-page.mjs';
 import { locateChecks } from './locate.mjs';
+import { countyFrameChecks } from './county-frame.mjs';
 import { rainToolChecks } from './rain-tool.mjs';
 import { rainForecastChecks } from './rain-forecast-tool.mjs';
 import { rainPageChecks, rainLayoutChecks } from './rain-page.mjs';
@@ -92,8 +93,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.11.0', /<title>[^<]*v3\.11\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.11.0)', /^# .*v3\.11\.0/m.test(readme));
+        check('index.html 標題為 v3.11.1', /<title>[^<]*v3\.11\.1<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.11.1)', /^# .*v3\.11\.1/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -1005,6 +1006,7 @@ try {
         await nationalPageChecks(ctx);
         await upwindChecks(ctx);
         await locateChecks(ctx);
+        await countyFrameChecks(ctx);
         await rainPageChecks(ctx);
         const saveScreenshot = process.argv.includes('--save-screenshots')
             ? async (page, name) => writeFile(path.join(ROOT, '02_data', `screenshot_${name}.png`), await page.screenshot()) : null;
