@@ -140,13 +140,14 @@ const Upwind = (() => {
 
     // ---- 彈窗 ----
     // 玫瑰圖檔：先看目錄裡有沒有這一站，沒有就完全不顯示分頁，也不會發出注定 404 的請求
-    const roses = { index: null, nextAt: 0, files: new Map() };
-    async function roseIndex() {
-        if (!roses.index && Date.now() >= roses.nextAt) {
+    const roses = { ids: null, loading: null, nextAt: 0, files: new Map() };
+    // 目錄載好之後 roses.ids 才有值；抓不到時 10 分鐘內不重試
+    function roseIndex() {
+        if (!roses.loading && Date.now() >= roses.nextAt) {
             roses.nextAt = Date.now() + 10 * 60 * 1000;
-            roses.index = fetchPage(`${ROSE_URL}/index.json`).then(j => new Set(j.station_ids), () => { roses.index = null; return new Set(); });
+            roses.loading = fetchPage(`${ROSE_URL}/index.json`).then(j => { roses.ids = new Set(j.station_ids); }).catch(() => {}).finally(() => { roses.loading = null; });
         }
-        return roses.index ?? new Set();
+        return roses.loading ?? Promise.resolve();
     }
     function roseFile(id) {
         if (!roses.files.has(id)) {
@@ -168,6 +169,8 @@ const Upwind = (() => {
         return s;
     }
 
+    const chipHeight = () => document.getElementById('upwind-chip')?.offsetHeight ?? 0;
+
     const chosen = { pollutant: 'pm25', season: 'all' };   // 換站時沿用
     function renderRose(box, doc) {
         const has = (p, s) => doc.roses.find(r => r.pollutant === p && r.season === s);
@@ -187,34 +190,44 @@ const Upwind = (() => {
     // 由 buildNationalPopup 呼叫：加上「上風範圍」一行；有玫瑰圖的站在趨勢區加分頁
     function decorate(box, trendBox, rec) {
         const w = wedge(rec);
+        box.classList.add('nat-box');
         const line = node(w.ok ? 'button' : 'div', 'nat-line upwind-line', w.ok ? `看上風範圍（${Rose.DISCLAIMER}）` : w.reason);
         if (w.ok) {
             line.type = 'button';
-            line.onclick = () => { select(rec); map.closePopup(); if (current?.bounds) map.fitBounds(current.bounds, { padding: [30, 30], maxZoom: 14 }); };
+            line.onclick = () => {
+                select(rec);
+                map.closePopup();
+                if (!current?.bounds) return;
+                // 上方留給倒數計時，下方留給說明，測站和扇形都不被蓋住
+                map.fitBounds(current.bounds, { paddingTopLeft: [30, 75], paddingBottomRight: [30, chipHeight() + 45], maxZoom: 14 });
+            };
         }
         box.insertBefore(line, trendBox);
         const id = rec.id.replace(/^moenv-/, '');
-        roseIndex().then(ids => {
-            if (!ids.has(id)) return;
-            const tabs = node('div', 'nat-tabs'), roseBox = node('div', 'nat-rose');
-            roseBox.hidden = true;
-            const buttons = [['24 小時趨勢', trendBox], ['歷史風向', roseBox]].map(([t, panel]) => {
-                const b = node('button', '', t);
-                b.type = 'button';
-                b.onclick = () => {
-                    for (const [x, p] of buttons) { p.hidden = p !== panel; x.setAttribute('aria-pressed', String(p === panel)); }
-                    if (panel !== roseBox || roseBox.childElementCount) return;
-                    roseBox.textContent = '歷史風向：載入中…';
-                    roseFile(id).then(doc => renderRose(roseBox, doc), () => { roseBox.textContent = '歷史風向：暫時無法取得'; });
-                };
-                return [b, panel];
-            });
-            buttons.forEach(([b], i) => b.setAttribute('aria-pressed', String(i === 0)));
-            tabs.append(...buttons.map(([b]) => b));
-            box.insertBefore(tabs, trendBox);
-            box.insertBefore(roseBox, trendBox.nextSibling);
-            nationalMarkers.get(rec.id)?.getPopup()?.update();   // 分頁列晚一步出現，重新量一次大小
+        if (roses.ids) { if (roses.ids.has(id)) addTabs(box, trendBox, id); return; }
+        // 目錄晚一步到：請彈窗重建一次 (update 會重新呼叫 buildNationalPopup，這時目錄已在，直接走上一行，不會再重建)
+        roseIndex().then(() => { if (roses.ids?.has(id)) nationalMarkers.get(rec.id)?.getPopup()?.update(); });
+    }
+
+    // 彈窗裡的「24 小時趨勢／歷史風向」分頁；玫瑰圖點了才下載
+    function addTabs(box, trendBox, id) {
+        const tabs = node('div', 'nat-tabs'), roseBox = node('div', 'nat-rose');
+        roseBox.hidden = true;
+        const buttons = [['24 小時趨勢', trendBox], ['歷史風向', roseBox]].map(([t, panel]) => {
+            const b = node('button', '', t);
+            b.type = 'button';
+            b.onclick = () => {
+                for (const [x, p] of buttons) { p.hidden = p !== panel; x.setAttribute('aria-pressed', String(p === panel)); }
+                if (panel !== roseBox || roseBox.childElementCount) return;
+                roseBox.textContent = '歷史風向：載入中…';
+                roseFile(id).then(doc => renderRose(roseBox, doc), () => { roseBox.textContent = '歷史風向：暫時無法取得'; });
+            };
+            return [b, panel];
         });
+        buttons.forEach(([b], i) => b.setAttribute('aria-pressed', String(i === 0)));
+        tabs.append(...buttons.map(([b]) => b));
+        box.insertBefore(tabs, trendBox);
+        box.insertBefore(roseBox, trendBox.nextSibling);
     }
 
     return { wedge, polar, inWedge, survey, describe, decorate, clear, refresh, get current() { return current; } };

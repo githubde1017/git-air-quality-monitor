@@ -102,7 +102,7 @@ button.upwind-line:hover { transform: none; }
 .nat-tabs button { padding: 4px 2px; font-size: 12px; border-radius: 0; background: #fff; color: #2c3e50; }
 .nat-tabs button[aria-pressed="true"] { background: #2c3e50; color: #fff; }
 .nat-tabs button:hover { transform: none; }
-.nat-tabs + .nat-trend { border-top: 0; margin-top: 2px; }
+.nat-tabs + .nat-trend { border-top: 0; margin-top: 2px; min-height: 94px; }
 .nat-rose { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; align-items: center; min-height: 94px; margin-top: 4px; font-size: 12px; }
 .nat-rose[hidden], .nat-trend[hidden] { display: none; }
 .rose-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
@@ -159,6 +159,21 @@ body.rain-mode .btn-grid { grid-template-columns: 1fr 1fr; }
     #upwind-chip { left: 8px; right: 8px; bottom: 22px; transform: none; width: auto; max-width: none; font-size: 12px; }
     #map-container:has(#upwind-chip.open) .map-floating-legend { visibility: hidden; }
     .map-stale-banner { top: 78px; font-size: 12px; }
+}
+
+/* 矮的手機 (375×667 以下)：測站彈窗縮小字級與間距，內容一項不少，不必捲動 */
+@media (max-width: 768px) and (max-height: 700px) {
+    .leaflet-popup-content:has(.nat-box) { margin-top: 6px; margin-bottom: 6px; }
+    .nat-box { font-size: 11.5px; line-height: 1.2; }
+    .nat-box .nat-obs { gap: 0 8px; margin-top: 2px; }
+    .nat-box .nat-line { margin-top: 1px; }
+    .nat-box .nat-trend { min-height: 80px; margin-top: 3px; padding-top: 2px; }
+    .nat-box .nat-note, .nat-box .nat-cap { line-height: 1.15; }
+    .nat-box button.upwind-line { padding: 4px 2px; margin-top: 3px; font-size: 11.5px; }
+    .nat-box .nat-tabs { margin-top: 3px; }
+    .nat-box .nat-tabs button { padding: 3px 2px; }
+    .nat-box .nat-tabs + .nat-trend { min-height: 91px; }
+    .nat-box .nat-rose { grid-template-columns: 84px minmax(0, 1fr); min-height: 80px; margin-top: 2px; }
 }
 
 /* 定義光圈擴散動畫 */
