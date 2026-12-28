@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { normalize } from '../tools/fetch-rain.mjs';
-import { demoDoc } from '../tools/demo-rain.mjs';
+import { demoDoc, demoForecast } from '../tools/demo-rain.mjs';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const CLICK_RAIN = `document.getElementById('mode-rain').click(); true`;
@@ -21,12 +21,21 @@ const LAYOUT = `(() => {
 export async function rainPageChecks({ ROOT, NOW, openPage, check, noErrors, waitDone, pages }) {
     const raw = JSON.parse(await readFile(path.join(ROOT, 'tests/fixtures/cwa-O-A0002-001.json'), 'utf8'));
     const makeDoc = () => { const { stations } = normalize(raw); return { source: '交通部中央氣象署 O-A0002-001 雨量觀測資料', latest: '2026-12-12T07:50:00.000Z', count: stations.length, stations }; };
+    // 預報：TEST02 有估計值與鄉鎮機率，TEST01 雷達未估出，TEST03 沒有對應；鄉鎮名稱帶 <img> 驗證不被執行
+    const HOUR = 3600 * 1000;
+    const makeForecast = () => ({
+        source: '交通部中央氣象署 F-B0046-001、F-D0047-093', fetchedAt: '2026-12-12T07:55:00.000Z',
+        nowcast: { issuedAt: '2026-12-12T07:40:00.000Z', validTo: '2026-12-12T08:40:00.000Z' },
+        pop: { fetchedAt: '2026-12-12T07:55:00.000Z', start: '2026-12-12T04:00:00.000Z', stepHours: 3, count: 32 },
+        towns: [{ code: 'A', name: '測試縣乙鄉', pop: Array.from({ length: 32 }, (_, k) => (k === 3 ? null : (k * 10) % 100)) }, { code: 'B', name: '<img src=z onerror="window.__xss=7">鎮', pop: Array(32).fill(20) }],
+        stations: { 466940: { t: 0, r: 6.5 }, TEST01: { t: 0, r: null }, TEST02: { t: 0, r: 22.4 }, TEST07: { t: 0, r: 1 }, TEST09: { t: 1, r: 0.05 } }
+    });
     const respond = json => ({ body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
 
     // ---------- 切換、時段、排行、縣市、彈窗 ----------
     {
         let requests = 0, reply = () => respond(makeDoc());
-        const page = await openPage(pages, { rain: () => { requests++; return reply(); } });
+        const page = await openPage(pages, { rain: () => { requests++; return reply(); }, rainForecast: () => respond(makeForecast()) });
         await page.waitFor(waitDone);
         const air0 = await page.evaluate(`({ markers: markersLayer.getLayers().length, size: stations.size, cards: document.querySelectorAll('.station-card').length })`);
         check('雨量：沒切到雨量時不下載雨量資料', requests === 0, `requests=${requests}`);
@@ -46,7 +55,7 @@ export async function rainPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
         const r24 = await page.evaluate(rank);
         check('雨量排行：24 小時由大到小，停更站 (500 mm) 與沒下雨、缺值的站不列入',
             JSON.stringify(r24.slice(0, 3)) === JSON.stringify(['測試豪雨|210.0 mm', '測試大雨|79.5 mm', '<img src=x onerror="window.__xss=9">站|5.0 mm']) && r24.length === 6 && !r24.join().includes('停更') && !r24.join().includes('缺值'), JSON.stringify(r24));
-        const wins = await page.evaluate(`(() => { const out = {}; for (const b of [...document.querySelectorAll('#rain-windows button')]) { b.click();
+        const wins = await page.evaluate(`(() => { const out = {}; for (const b of [...document.querySelectorAll('#rain-windows button')].filter(b => b.dataset.win !== 'next1h')) { b.click();
             out[b.textContent] = [document.querySelector('#rain-rank .rain-mm').textContent, document.querySelector('#rain-windows [aria-pressed="true"]').textContent, document.getElementById('rain-legend').textContent.includes(b.textContent + '累積')]; } return out; })()`);
         const expectTop = { '10 分鐘': '8.0 mm', '1 小時': '41.0 mm', '3 小時': '99.5 mm', '6 小時': '140.0 mm', '12 小時': '180.0 mm', '24 小時': '210.0 mm', '今日': '150.0 mm' };
         check('雨量：7 個時段切換後，排行第一名、按鈕狀態與圖例都跟著換',
@@ -66,7 +75,7 @@ export async function rainPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
         check('雨量彈窗：列出 7 個時段，達標時註明非氣象署特報', pops.out.TEST02.includes('24 小時: 210.0 mm') && pops.out.TEST02.includes('10 分鐘: 8.0 mm') && pops.out.TEST02.includes('達豪雨標準（依觀測值對照，非氣象署特報）'), pops.out.TEST02);
         check('雨量彈窗：缺值顯示「無資料」、雨跡「微量」、故障「儀器故障」，停更站不顯示舊數值',
             !/\d\.\d mm/.test(pops.out.TEST03) && pops.out.TEST03.includes('24 小時: 無資料') && pops.out.TEST04.includes('1 小時: 0.0 mm（微量）') && pops.out.TEST04.includes('10 分鐘: 無資料（儀器故障）')
-            && pops.out.TEST05.includes('6 小時: 0.0 mm') && pops.out.TEST05.includes('12 小時: 無資料') && !/\d\.\d mm/.test(pops.out.TEST07) && pops.out.TEST07.includes('已停止更新'), JSON.stringify(pops.out));
+            && pops.out.TEST05.includes('6 小時: 0.0 mm') && pops.out.TEST05.includes('12 小時: 無資料') && !/\d\.\d mm/.test(pops.out.TEST07.split('未來 1 小時')[0]) && pops.out.TEST07.includes('已停止更新'), JSON.stringify(pops.out));
         check('雨量：站名與縣市含 <img onerror> 不被執行，以純文字顯示', pops.xss === undefined && pops.imgs === 0 && pops.out.TEST09.includes('<img src=x'), JSON.stringify([pops.xss, pops.imgs]));
 
         const county = await page.evaluate(`(() => { const s = document.getElementById('rain-county'); s.value = '基隆市'; s.dispatchEvent(new Event('change'));
@@ -108,6 +117,62 @@ export async function rainPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
         await page.close();
     }
 
+    // ---------- 未來 1 小時估計與 3 天降雨機率 ----------
+    {
+        let fcReply = () => respond(makeForecast());
+        const page = await openPage(pages, { rain: () => respond(makeDoc()), rainForecast: () => fcReply() });
+        await page.waitFor(waitDone);
+        await page.evaluate(CLICK_RAIN);
+        await page.waitFor(LOADED);
+        const pick = `document.querySelector('#rain-windows [data-win="next1h"]').click(); true`;
+        const read = `({ info: document.getElementById('rain-info').textContent, time: document.getElementById('rain-time').textContent, source: document.getElementById('rain-source').textContent,
+            title: document.getElementById('rain-rank-title').textContent, rank: [...document.querySelectorAll('#rain-rank .rain-row')].map(b => b.querySelector('.rain-name').textContent + '|' + b.querySelector('.rain-mm').textContent),
+            text: document.getElementById('rain-rank').textContent, legend: document.getElementById('rain-legend').textContent, banner: getComputedStyle(document.getElementById('rain-banner')).display, bannerText: document.getElementById('rain-banner').textContent })`;
+        await page.evaluate(pick);
+        const n = await page.evaluate(read);
+        check('未來 1 小時：標出有效時間、站數與「雷達外延估計，不是測站預報」', n.info === '未來 1 小時（15:40–16:40）：11 站，3 站估出降雨，6 站無資料' && n.time.includes('不是測站預報') && n.source.includes('F-B0046-001') && n.legend.includes('雷達未估出降雨') && n.banner === 'none', JSON.stringify(n));
+        check('未來 1 小時排行：依估計值排序，標題寫「雨量估計」', n.title.includes('未來 1 小時雨量估計') && JSON.stringify(n.rank) === JSON.stringify(['測試豪雨|22.4 mm', '基隆|6.5 mm', '測試停更|1.0 mm']), JSON.stringify(n.rank));
+
+        const pops = await page.evaluate(`(async () => { const out = {}; for (const id of ['TEST01', 'TEST02', 'TEST03', 'TEST09']) { const m = Rain.markers.get(id); m.openPopup(); await new Promise(r => setTimeout(r, 60));
+            const el = m.getPopup().getElement(); out[id] = { text: el.textContent, rows: [...el.querySelectorAll('.rain-pop tr')].map(tr => [...tr.children].map(c => c.textContent)) }; map.closePopup(); }
+            return { out, xss: window.__xss, imgs: document.querySelectorAll('.leaflet-popup-content img').length }; })()`);
+        const T2 = pops.out.TEST02;
+        check('彈窗：觀測、未來 1 小時估計 (含有效時間) 與鄉鎮降雨機率分開標示，且寫明不是雨量',
+            T2.text.includes('24 小時: 210.0 mm') && T2.text.includes('未來 1 小時（雷達外延估計，15:40–16:40）22.4 mm') && T2.text.includes('測試縣乙鄉 3 天降雨機率（%，不是雨量）'), T2.text.slice(0, 400));
+        // 現在 16:00，15 點那段 (第 2 段，10%) 還沒結束，要從它開始；共 24 段；缺值顯示「–」不是 0
+        check('降雨機率表：從目前時段起 24 段、依台灣日期與時刻排列，缺值不是 0',
+            JSON.stringify(T2.rows[0]) === '["時","0","3","6","9","12","15","18","21"]' && JSON.stringify(T2.rows[1]) === '["12/12","","","","","","10","20","–"]' && T2.rows[2][0] === '12/13'
+            && T2.rows.slice(1).flatMap(r => r.slice(1)).filter(Boolean).length === 24, JSON.stringify(T2.rows));
+        check('彈窗：雷達未估出降雨時不寫成 0 mm，並註明不等於不會下雨', pops.out.TEST01.text.includes('未估出降雨（不等於不會下雨）'), pops.out.TEST01.text);
+        check('彈窗：沒有對應預報的測站說明原因', pops.out.TEST03.text.includes('測站不在雷達估計範圍') && pops.out.TEST03.text.includes('沒有適用的預報'), pops.out.TEST03.text);
+        check('預報：鄉鎮名稱含 <img onerror> 不被執行', pops.xss === undefined && pops.imgs === 0 && pops.out.TEST09.text.includes('<img src=z'), JSON.stringify([pops.xss, pops.imgs]));
+        const near = await page.evaluate(`Rain.nearbyPopup(24.2, 121.4).textContent`);
+        check('定位：附近雨量加上未來 1 小時估計與 24 小時最高降雨機率', near.includes('未來 1 小時（雷達估計）: 22.4 mm') && near.includes('未來 24 小時最高降雨機率: 80%'), near);
+
+        const expired = await page.evaluate(`(() => { Rain.state.nextAt = Infinity; __setNow(${NOW} + 41 * 60000); Rain.tick(); const v = ${read}; __setNow(${NOW}); Rain.tick(); return v; })()`);
+        check('未來 1 小時過期後：地圖與排行不再顯示舊估計，並警示', expired.info.includes('已過期') && expired.rank.length === 0 && expired.banner === 'block' && expired.bannerText.includes('不代表不會下雨'), JSON.stringify(expired));
+
+        // 預報更新失敗：累積雨量不受影響，還沒過期的預報沿用
+        fcReply = () => ({ status: 503, body: 'busy' });
+        await page.evaluate(`document.getElementById('rain-refresh').click(); true`);
+        await page.waitFor(LOADED);
+        const keep = await page.evaluate(`(() => { const a = document.querySelectorAll('#rain-rank .rain-row').length; Rain.setWindow('h24'); return { a, ok: Rain.state.ok, info: document.getElementById('rain-info').textContent, time: document.getElementById('rain-time').textContent }; })()`);
+        check('預報更新失敗：沿用還沒過期的預報，累積雨量照常', keep.a === 3 && keep.ok === true && keep.info.startsWith('24 小時：11 站') && !keep.time.includes('更新失敗'), JSON.stringify(keep));
+        const errs = page.errors.filter(e => !/status of 503/.test(e));
+        check('預報：除了模擬的 503 之外沒有 console error', errs.length === 0, errs.slice(0, 3).join(' | '));
+        await page.close();
+    }
+    for (const [label, reply] of [['404 (還沒發布)', null], ['格式不符', () => respond({ stations: [] })]]) {
+        const page = await openPage(pages, { rain: () => respond(makeDoc()), rainForecast: reply });
+        await page.waitFor(waitDone);
+        await page.evaluate(CLICK_RAIN);
+        await page.waitFor(LOADED);
+        const v = await page.evaluate(`(async () => { const m = Rain.markers.get('TEST02'); m.openPopup(); await new Promise(r => setTimeout(r, 60)); const popup = m.getPopup().getElement().textContent; map.closePopup();
+            const info = document.getElementById('rain-info').textContent; Rain.setWindow('next1h'); return { popup, info, fc: document.getElementById('rain-info').textContent, rank: document.getElementById('rain-rank').textContent }; })()`);
+        check(`預報抓不到：${label}，累積雨量照常，預報寫「暫時無法取得」`, v.info === '24 小時：11 站，6 站有雨，3 站無資料' && v.popup.includes('210.0 mm') && v.popup.split('暫時無法取得').length === 3 && v.fc.includes('暫時無法取得') && v.rank === '沒有可用的估計資料', JSON.stringify(v));
+        await page.close();
+    }
+
     // ---------- 第一次就抓不到 ----------
     {
         const page = await openPage(pages);   // 沒給雨量資料：路由回 404，等同 rain-data 分支還沒建立
@@ -130,8 +195,9 @@ export async function rainPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
 
 // 需要真實排版與滑鼠事件的項目
 export async function rainLayoutChecks({ NOW, openPage, check, noErrors, waitDone, pages, saveScreenshot }) {
-    const doc = demoDoc(NOW);
-    const page = await openPage(pages, { rain: () => ({ body: JSON.stringify(doc), headers: { 'Content-Type': 'application/json' } }) });
+    const doc = demoDoc(NOW), forecast = demoForecast(NOW);
+    const json = v => () => ({ body: JSON.stringify(v), headers: { 'Content-Type': 'application/json' } });
+    const page = await openPage(pages, { rain: json(doc), rainForecast: json(forecast) });
     await page.waitFor(waitDone);
     const times = [];
     for (let i = 0; i < 3; i++) {
@@ -160,6 +226,13 @@ export async function rainLayoutChecks({ NOW, openPage, check, noErrors, waitDon
         const v = await page.evaluate(LAYOUT);
         check(`雨量版面 ${w}px：無橫向捲動，按鈕與下拉完整可見、文字沒被切`, v.docScroll <= v.vw && v.dashOverflow <= 0 && v.bad.length === 0 && v.cut.length === 0 && v.n > 10, JSON.stringify(v));
         await saveScreenshot?.(page, `rain_${w}`);
+        // 彈窗 (含 3 天機率表) 完整在地圖內，不超出畫面
+        const p = await page.evaluate(`(async () => { map.stop(); Rain.setWindow('next1h'); const r = Rain.ranking()[0]; map.setView([r.lat, r.lng], 11, { animate: false }); Rain.markers.get(r.id).openPopup(); await new Promise(x => setTimeout(x, 900));
+            const box = map.getContainer().getBoundingClientRect(), el = Rain.markers.get(r.id).getPopup().getElement(), b = el.getBoundingClientRect(), t = el.querySelector('.rain-pop').getBoundingClientRect(), c = el.querySelector('.leaflet-popup-content').getBoundingClientRect();
+            return { map: [box.left, box.top, box.right, box.bottom].map(Math.round), popup: [b.left, b.top, b.right, b.bottom].map(Math.round), table: [t.left, t.right].map(Math.round), content: [c.left, c.right].map(Math.round) }; })()`);
+        check(`預報彈窗 ${w}px：整個彈窗在地圖範圍內，機率表沒有超出彈窗`, p.popup[0] >= p.map[0] && p.popup[1] >= p.map[1] && p.popup[2] <= p.map[2] && p.popup[3] <= p.map[3] && p.table[0] >= p.content[0] - 1 && p.table[1] <= p.content[1] + 1, JSON.stringify(p));
+        await saveScreenshot?.(page, `rain_forecast_${w}`);
+        await page.evaluate(`map.closePopup(); Rain.setWindow('h24'); true`);
     }
     noErrors(page, '雨量版面');
     await page.close();

@@ -1,9 +1,11 @@
-// --- 雨量圖層 (輕量版)：全台雨量站累積雨量地圖與前 20 名排行 ---
+// --- 雨量圖層：全台雨量站累積雨量、未來 1 小時雷達估計、所在鄉鎮 3 天降雨機率 ---
 // 資料由 GitHub Actions 帶授權碼抓取 (tools/fetch-rain.mjs)，發布到 rain-data 分支；網頁只讀公開 JSON，不接觸授權碼。
 // 沒切到「雨量」時不下載任何雨量資料。沿用 scripts.js 的 map、fetchPage、popupBox、formatTW、addLog、pauseAutoPlay。
 const Rain = (() => {
     // 本機 demo (tools/demo-rain.mjs) 會先設定 window.RAIN_DATA_URL，改讀測試資料
     const DATA_URL = window.RAIN_DATA_URL || `https://raw.githubusercontent.com/${nationalRepo()}/rain-data/rain-stations.json`;
+    // 預報是獨立的檔案：抓不到時只影響預報，累積雨量照常
+    const FORECAST_URL = window.RAIN_FORECAST_URL || `https://raw.githubusercontent.com/${nationalRepo()}/rain-data/rain-forecast.json`;
     const TOP_N = 20;
     const REFRESH_MS = 10 * 60 * 1000;            // 來源每 10 分鐘更新
     const STALE_MS = 90 * 60 * 1000;              // 整批最新觀測超過此時間：標示過期
@@ -19,15 +21,20 @@ const Rain = (() => {
         { key: 'h6', label: '6 小時', breaks: [0.1, 10, 30, 60, 120, 200] },
         { key: 'h12', label: '12 小時', breaks: [0.1, 20, 40, 80, 150, 250] },
         { key: 'h24', label: '24 小時', breaks: [0.1, 20, 40, 80, 200, 350] },
-        { key: 'today', label: '今日', breaks: [0.1, 20, 40, 80, 200, 350] }
+        { key: 'today', label: '今日', breaks: [0.1, 20, 40, 80, 200, 350] },
+        { key: 'next1h', label: '未來 1 小時', breaks: [0.1, 5, 10, 20, 40, 60], forecast: true }
     ];
+    const OBSERVED = WINDOWS.filter(w => !w.forecast);
+    const POP_PERIODS = 24;                       // 3 天，每 3 小時一段
+    const POP_OLD_MS = 12 * 60 * 60 * 1000;       // 氣象署每 6 小時更新；超過 12 小時沒抓到新的就註明
     const COLORS = ['#56b4e9', '#1f78c8', '#08306b', '#7b3fa0', '#c2185b', '#7f0000'];   // 最淺一級也要和底圖的海面分得開
     const DRY = '#ffffff', MISSING = '#6c757d';
 
     const state = {
         active: false, win: 'h24', county: '所有',
         recs: [], latest: null, source: '', ok: null, error: '',
-        loading: null, nextAt: 0, resumePlay: false
+        loading: null, nextAt: 0, resumePlay: false,
+        fc: { ok: null, nowcast: null, pop: null, towns: [], stations: {}, source: '' }
     };
     const markers = new Map();    // id -> marker；更新資料與切換時段時重用，開著的彈窗不會被關掉
     let layer = null, renderer = null;
@@ -39,7 +46,39 @@ const Rain = (() => {
 
     // 單站在某時段的雨量；觀測時間落後太多時不採用，避免把舊值當成現在的雨量
     function valueOf(rec, key = state.win) {
+        if (key === 'next1h') {
+            const n = nowcastOf(rec);
+            // 雷達未估出降雨：地圖上和「沒下雨」一樣畫白點，但文字一律寫「未估出」，不寫 0 mm
+            return n === 'none' ? 0 : typeof n === 'number' ? n : null;
+        }
         return rec.lagging ? null : rec.vals[key];
+    }
+
+    const HM = ms => HM_FMT.format(new Date(ms));
+    const nowcastValid = () => !!state.fc.nowcast && Date.now() < state.fc.nowcast.to;
+
+    // 未來 1 小時估計：數字 (mm)、'none' (雷達未估出降雨) 或 null (沒有資料、已過期、測站在格網外)
+    function nowcastOf(rec) {
+        if (!nowcastValid()) return null;
+        const r = state.fc.stations[rec.id]?.r;
+        if (r === undefined) return null;
+        return r === null ? 'none' : num(r);
+    }
+
+    function nowcastText(rec) {
+        if (!nowcastValid()) return state.fc.nowcast ? '已過期，等待更新' : '暫時無法取得';
+        const n = nowcastOf(rec);
+        return n === 'none' ? '未估出降雨（不等於不會下雨）' : n === null ? '測站不在雷達估計範圍' : fmt(n);
+    }
+
+    // 測站所在鄉鎮從現在起 3 天的降雨機率。回傳 { name, periods: [{ start, pop }] } 或 null
+    function popOf(rec) {
+        const { pop, towns, stations: map3d } = state.fc;
+        const town = pop ? towns[map3d[rec.id]?.t] : undefined;
+        if (!town) return null;
+        const step = pop.stepHours * 3600 * 1000, now = Date.now();
+        const periods = town.pop.map((v, i) => ({ start: pop.start + i * step, pop: v })).filter(p => p.start + step > now).slice(0, POP_PERIODS);
+        return periods.length > 0 ? { name: town.name, periods } : null;
     }
 
     function classOf(mm, breaks = windowDef().breaks) {
@@ -71,7 +110,7 @@ const Rain = (() => {
             recs.push({
                 id: String(s.id ?? ''), name: String(s.name ?? ''), county: String(s.county ?? ''), town: String(s.town ?? ''),
                 lat, lng, time, notes: s.notes && typeof s.notes === 'object' ? s.notes : {},
-                vals: Object.fromEntries(WINDOWS.map(w => [w.key, num(s[w.key])]))
+                vals: Object.fromEntries(OBSERVED.map(w => [w.key, num(s[w.key])]))
             });
         }
         const latest = recs.reduce((a, r) => (a === null || r.time > a ? r.time : a), null);
@@ -79,13 +118,38 @@ const Rain = (() => {
         return { recs, latest, source: String(json.source ?? '') };
     }
 
-    // 同一時間只抓一次；失敗時保留上次資料
+    function readForecast(json) {
+        const from = Date.parse(String(json?.nowcast?.issuedAt ?? '')), to = Date.parse(String(json?.nowcast?.validTo ?? ''));
+        const start = Date.parse(String(json?.pop?.start ?? '')), stepHours = Number(json?.pop?.stepHours);
+        const towns = (Array.isArray(json?.towns) ? json.towns : []).map(t => ({
+            name: String(t?.name ?? ''),
+            pop: (Array.isArray(t?.pop) ? t.pop : []).map(v => { const n = num(v); return n !== null && n <= 100 ? n : null; })
+        }));
+        const stationMap = json?.stations && typeof json.stations === 'object' ? json.stations : null;
+        const nowcast = Number.isFinite(from) && Number.isFinite(to) ? { from, to } : null;
+        const pop = Number.isFinite(start) && stepHours > 0 && towns.length > 0 ? { start, stepHours, fetchedAt: Date.parse(String(json.pop.fetchedAt ?? '')) } : null;
+        if (!stationMap || (!nowcast && !pop)) throw new Error('預報資料格式不符');
+        return { nowcast, pop, towns, stations: stationMap, source: String(json.source ?? '') };
+    }
+
+    // 同一時間只抓一次；失敗時保留上次資料。累積雨量與預報各抓各的，互不等待
     function load() {
-        if (!state.loading) state.loading = doLoad().finally(() => { state.loading = null; });
+        if (!state.loading) state.loading = Promise.all([loadStations(), loadForecast()]).finally(() => { state.loading = null; });
         return state.loading;
     }
 
-    async function doLoad() {
+    async function loadForecast() {
+        try {
+            const json = await fetchPage(`${FORECAST_URL}?t=${Math.floor(Date.now() / 600000)}`);
+            state.fc = { ...readForecast(json), ok: true };
+        } catch (e) {
+            state.fc.ok = false;   // 保留上次的預報；過期由時間判斷
+            console.warn('降雨預報取得失敗', e);
+        }
+        render();
+    }
+
+    async function loadStations() {
         if (state.ok === null) $('rain-info').textContent = '雨量資料：載入中…';
         try {
             // raw.githubusercontent.com 會快取數分鐘；每 10 分鐘換一次查詢字串
@@ -101,17 +165,66 @@ const Rain = (() => {
         render();
     }
 
+    // 3 天降雨機率表：一列一天，一欄 3 小時
+    function popTable(info) {
+        const table = document.createElement('table');
+        table.className = 'rain-pop';
+        const row = (cells, tag) => {
+            const tr = document.createElement('tr');
+            for (const c of cells) {
+                const el = document.createElement(c.head ? 'th' : tag);
+                el.textContent = c.text;
+                if (c.pop !== undefined && c.pop !== null) el.style.background = `rgba(31, 120, 200, ${(c.pop / 100 * 0.75).toFixed(2)})`;
+                tr.appendChild(el);
+            }
+            return tr;
+        };
+        table.appendChild(row([{ text: '時', head: true }, ...[0, 3, 6, 9, 12, 15, 18, 21].map(h => ({ text: String(h) }))], 'th'));
+        const days = new Map();
+        for (const p of info.periods) {
+            const d = new Date(p.start + TW_OFFSET_MS);
+            const key = `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+            if (!days.has(key)) days.set(key, Array.from({ length: 8 }, () => ({ text: '' })));
+            days.get(key)[Math.floor(d.getUTCHours() / 3)] = { text: p.pop === null ? '–' : String(p.pop), pop: p.pop };
+        }
+        for (const [key, cells] of days) table.appendChild(row([{ text: key, head: true }, ...cells], 'td'));
+        return table;
+    }
+
     function buildPopup(rec) {
-        const lines = [`${rec.county}${rec.town}`];
-        for (const w of WINDOWS) {
+        const box = popupBox(`${rec.name}（雨量站 ${rec.id}）`, [`${rec.county}${rec.town}`]);
+        const add = (cls, text) => {
+            const div = document.createElement('div');
+            div.className = cls;
+            if (text) div.textContent = text;
+            box.appendChild(div);
+            return div;
+        };
+        const grid = add('rain-obs');
+        for (const w of OBSERVED) {
             const note = rec.notes[w.key] === 'trace' ? '（微量）' : rec.notes[w.key] === 'fault' ? '（儀器故障）' : '';
-            lines.push(`${w.label}: ${fmt(valueOf(rec, w.key))}${note}`);
+            const span = document.createElement('span');
+            span.textContent = `${w.label}: ${fmt(valueOf(rec, w.key))}${note}`;
+            grid.appendChild(span);
         }
         const grade = gradeOf(rec);
-        if (grade) lines.push(`達${grade}標準（依觀測值對照，非氣象署特報）`);
-        if (rec.lagging) lines.push('此站已停止更新，不顯示舊數值');
-        lines.push(`觀測: ${formatTW(rec.time)}`);
-        return popupBox(`${rec.name}（雨量站 ${rec.id}）`, lines);
+        if (grade) add('rain-line', `達${grade}標準（依觀測值對照，非氣象署特報）`);
+        if (rec.lagging) add('rain-line', '此站已停止更新，不顯示舊數值');
+        add('rain-line', `觀測: ${formatTW(rec.time)}`);
+
+        const range = nowcastValid() ? `，${HM(state.fc.nowcast.from)}–${HM(state.fc.nowcast.to)}` : '';
+        add('rain-fc-head', `未來 1 小時（雷達外延估計${range}）`);
+        add('rain-line', nowcastText(rec));
+        const info = popOf(rec);
+        if (info) {
+            add('rain-fc-head', `${info.name} 3 天降雨機率（%，不是雨量）`);
+            box.appendChild(popTable(info));
+            if (Date.now() - state.fc.pop.fetchedAt > POP_OLD_MS) add('rain-line', `${formatTW(state.fc.pop.fetchedAt)} 取得，可能不是最新預報`);
+        } else {
+            add('rain-fc-head', '3 天降雨機率');
+            add('rain-line', state.fc.pop && state.fc.stations[rec.id]?.t === undefined ? '此站離鄉鎮預報點太遠，沒有適用的預報' : '暫時無法取得');
+        }
+        return box;
     }
 
     function styleFor(cls) {
@@ -136,7 +249,8 @@ const Rain = (() => {
             let m = markers.get(rec.id);
             if (!m) {
                 m = L.circleMarker([rec.lat, rec.lng], { pane: PANE, renderer, ...styleFor(cls) });
-                m.bindPopup(() => buildPopup(m.rainRec));   // 開啟時才產生內容
+                // 開啟時才產生內容；高度不超過地圖，手機上內容較長時在彈窗內捲動
+                m.bindPopup(() => buildPopup(m.rainRec), { minWidth: 250, maxWidth: 290, maxHeight: Math.max(200, map.getSize().y - 90) });
                 markers.set(rec.id, m);
             } else {
                 m.setLatLng([rec.lat, rec.lng]);
@@ -170,12 +284,14 @@ const Rain = (() => {
     function drawRanking() {
         const list = $('rain-rank');
         const top = ranking();
-        $('rain-rank-title').textContent = `${state.county === '所有' ? '全台' : state.county} ${windowDef().label}累積雨量前 ${TOP_N} 名`;
+        const fc = windowDef().forecast;
+        $('rain-rank-title').textContent = `${state.county === '所有' ? '全台' : state.county} ${windowDef().label}${fc ? '雨量估計' : '累積雨量'}前 ${TOP_N} 名`;
         if (top.length === 0) {
             const li = document.createElement('li');
             li.className = 'rain-empty';
             const hasValue = state.recs.some(r => matches(r) && valueOf(r) !== null);
-            li.textContent = hasValue ? '這段時間沒有測站量到雨' : '沒有可用的雨量資料';
+            li.textContent = fc ? (hasValue ? '雷達未估出降雨（不等於不會下雨）' : '沒有可用的估計資料')
+                : hasValue ? '這段時間沒有測站量到雨' : '沒有可用的雨量資料';
             list.replaceChildren(li);
             return;
         }
@@ -203,12 +319,12 @@ const Rain = (() => {
     }
 
     function drawLegend() {
-        const { label, breaks } = windowDef();
+        const { label, breaks, forecast } = windowDef();
         const rows = breaks.map((b, i) => [COLORS[i], i + 1 < breaks.length ? `${b}–${breaks[i + 1]}` : `${b} 以上`]).reverse();
-        rows.push([DRY, '沒下雨'], [MISSING, '無資料']);
+        rows.push([DRY, forecast ? '雷達未估出降雨' : '沒下雨'], [MISSING, '無資料']);
         const head = document.createElement('div');
         head.className = 'legend-item legend-note';
-        head.textContent = `${label}累積 (mm)`;
+        head.textContent = `${label}${forecast ? '估計' : '累積'} (mm)`;
         $('rain-legend').replaceChildren(head, ...rows.map(([color, text]) => {
             const div = document.createElement('div');
             div.className = 'legend-item';
@@ -221,7 +337,28 @@ const Rain = (() => {
         }));
     }
 
+    // 未來 1 小時的說明：來源、有效時間與限制，和觀測值分開寫
+    function drawForecastInfo() {
+        const { nowcast, ok, source } = state.fc;
+        const banner = $('rain-banner');
+        let warn = '';
+        if (nowcastValid()) {
+            const shown = state.recs.filter(matches);
+            const wet = shown.filter(r => classOf(valueOf(r)) >= 0).length;
+            const missing = shown.filter(r => valueOf(r) === null).length;
+            $('rain-info').textContent = `未來 1 小時（${HM(nowcast.from)}–${HM(nowcast.to)}）：${shown.length} 站，${wet} 站估出降雨${missing > 0 ? `，${missing} 站無資料` : ''}`;
+        } else {
+            $('rain-info').textContent = `未來 1 小時雨量：${ok === null ? '載入中…' : nowcast ? '已過期，等待更新' : '暫時無法取得'}`;
+            if (ok !== null) warn = '⚠️ 目前沒有可用的未來 1 小時估計，不代表不會下雨';
+        }
+        $('rain-time').textContent = '雷達回波外延估計，不是測站預報；未估出不等於不會下雨';
+        $('rain-source').textContent = source ? `資料來源：${source}` : '';
+        banner.textContent = warn;
+        banner.style.display = warn ? 'block' : 'none';
+    }
+
     function drawInfo() {
+        if (windowDef().forecast) { drawForecastInfo(); return; }
         const info = $('rain-info'), banner = $('rain-banner');
         let warn = '';
         if (state.recs.length === 0) {
@@ -309,7 +446,9 @@ const Rain = (() => {
     // 每 30 秒檢查：該更新就抓，否則只重算過期標示
     function tick() {
         if (!state.active || document.visibilityState === 'hidden') return;
-        if (Date.now() >= state.nextAt) load(); else drawInfo();
+        if (Date.now() >= state.nextAt) load();
+        else if (windowDef().forecast) render();   // 估計只有 1 小時有效，過期時地圖與排行也要跟著變
+        else drawInfo();
     }
 
     function nearbyPopup(lat, lng) {
@@ -321,8 +460,11 @@ const Rain = (() => {
             if (d < dist) { best = r; dist = d; }
         }
         if (!best) return popupBox('📍 你附近的雨量', ['目前沒有可用的雨量資料']);
+        const day = popOf(best)?.periods.slice(0, 8).map(p => p.pop).filter(v => v !== null) ?? [];
         return popupBox('📍 你附近的雨量', [`最近雨量站：${best.name}（${formatKm(dist)}）`,
-            ...['h1', 'h24', 'today'].map(k => `${WINDOWS.find(w => w.key === k).label}: ${fmt(valueOf(best, k))}`), `觀測: ${formatTW(best.time)}`]);
+            ...['h1', 'h24', 'today'].map(k => `${WINDOWS.find(w => w.key === k).label}: ${fmt(valueOf(best, k))}`), `觀測: ${formatTW(best.time)}`,
+            `未來 1 小時（雷達估計）: ${nowcastText(best)}`,
+            ...(day.length > 0 ? [`${popOf(best).name}未來 24 小時最高降雨機率: ${Math.max(...day)}%`] : [])]);
     }
 
     window.addEventListener('load', () => {
@@ -343,5 +485,5 @@ const Rain = (() => {
         document.addEventListener('visibilitychange', tick);
     });
 
-    return { state, WINDOWS, markers, setActive, setWindow, setCounty, load, tick, classOf, gradeOf, valueOf, ranking, nearbyPopup, layer: () => layer };
+    return { state, WINDOWS, markers, nowcastOf, popOf, setActive, setWindow, setCounty, load, tick, classOf, gradeOf, valueOf, ranking, nearbyPopup, layer: () => layer };
 })();

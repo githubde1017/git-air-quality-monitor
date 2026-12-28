@@ -1,4 +1,4 @@
-# TWIoT PM2.5 科技巡檢系統 (v3.6.0)
+# TWIoT PM2.5 科技巡檢系統 (v3.7.0)
 
 ## 📋 系統簡介
 
@@ -6,7 +6,7 @@
 
 在 **v3.5.0** 版本中，加入環境部國家測站圖層：微型感測器資料源停更時，地圖上仍有約 80 個國家測站的即時 PM2.5 可看。
 
-在 **v3.6.0** 版本中，加入「空品／雨量」切換：同一張地圖可改看全台雨量站的累積雨量與前 20 名排行。
+在 **v3.7.0** 版本中，雨量圖層加上兩種預報：測站位置的未來 1 小時雨量估計，以及所在鄉鎮 3 天的降雨機率。
 
 ---
 
@@ -43,7 +43,7 @@
 * 國家測站使用獨立 pane（z-index 450）與 canvas，固定疊在微型感測器之上，點擊優先開出國家測站；每次同步重用既有 marker，開著的彈窗不會被關掉。
 * 注意：公開 repo 若 60 天沒有任何活動，GitHub 會自動停用排程 workflow，屆時到 Actions 頁面重新啟用。
 
-### 2c. 雨量圖層（v3.6.0，輕量版）
+### 2c. 雨量圖層（v3.6.0 累積雨量、v3.7.0 預報）
 
 * 側欄上方按「雨量」切換，地圖改畫全台雨量站；時段可選 10 分鐘、1、3、6、12、24 小時與今日（當日 0 時起），並列出該時段前 20 名。點排行或地圖上的站，彈窗列出 7 個時段的累積。沒切到雨量時不下載雨量資料，切回空品後原本的站點、篩選與輪播狀態不變。
 * 資料來自**交通部中央氣象署** `O-A0002-001` 雨量觀測資料（政府資料開放授權，網頁須標示出處）。授權碼不能放進公開網頁，所以由 GitHub Actions（`.github/workflows/rain-data.yml`）抓取、整理成 `rain-stations.json` 發布到 `rain-data` 分支（每次只保留一個 commit），網頁從 `raw.githubusercontent.com` 讀取。
@@ -53,7 +53,12 @@
 * 分級：彈窗的「達大雨／豪雨標準」依氣象署定義（大雨 24 小時 80 mm 或 1 小時 40 mm；豪雨 24 小時 200 mm 或 3 小時 100 mm；大豪雨 24 小時 350 mm 或 3 小時 200 mm；超大豪雨 24 小時 500 mm）由觀測值對照，不是氣象署發布的特報。
 * 首次啟用（repo 管理者）：到氣象資料開放平臺 https://opendata.cwa.gov.tw/ 註冊會員並取得授權碼 → GitHub repo Settings → Secrets and variables → Actions 新增 `CWA_API_KEY` → Actions 頁面手動執行一次「氣象署雨量資料」。secret 未設定時流程只發警告、不發布，網頁顯示「暫時無法取得」。
 * 一鍵 demo（不需授權碼）：`node tools/demo-rain.mjs`，開啟印出的網址後按「雨量」。約 1,300 站都是程式產生的測試資料，頁面會標明。
-* 還沒做：未來 1 小時雨量估計、3 天鄉鎮降雨機率（第二版）；本月、本年累積（需要自己長期存資料）。
+* 預報（v3.7.0，`tools/fetch-rain-forecast.mjs`）。氣象署沒有「測站」層級的雨量預報，所以用兩種資料對應到測站，兩者意義不同，畫面分開標示：
+  * **未來 1 小時（mm）**：`F-B0046-001` 雷達回波外延估計，取測站所在格點（約 1.3 公里一格）。時段選「未來 1 小時」可看地圖與前 20 名。超過有效時間就不顯示。原始資料約九成格點是 `-99`（官方定義為無效值），分不出「沒有雨」與「雷達沒看到」，所以寫「雷達未估出降雨（不等於不會下雨）」，不寫 0 mm。
+  * **3 天降雨機率（%，不是雨量）**：`F-D0047-093` 鄉鎮預報，每 3 小時一段，用測站的鄉鎮代碼對應 368 個鄉鎮。離鄉鎮預報點超過 50 公里的測站（彭佳嶼、東沙島、南沙島）不套用。
+  * 兩種預報在 GitHub Actions 計算後合成一個 `rain-forecast.json`（約 104 KB，壓縮後約 17 KB），網頁不下載原始格點（2.7 MB）。任一種抓不到都不影響累積雨量；降雨機率抓不到時沿用上一版還沒過期的預報。
+  * 在 main 以外的分支手動執行「氣象署雨量資料」，結果會發布到 `rain-data-preview`，不影響網站。
+* 還沒做：本月、本年累積（需要自己長期存資料）。
 
 ### 3. 科技感定位特效與附近空品
 
@@ -106,10 +111,12 @@
 * `tools/fetch-moenv.mjs`: 環境部國家測站資料抓取工具（GitHub Actions 每 20 分鐘執行）。
 * `.github/workflows/moenv-data.yml`: 每 20 分鐘抓國家測站資料並發布到 `moenv-data` 分支。
 * `tools/fetch-rain.mjs`: 氣象署雨量資料抓取工具。
+* `tools/fetch-rain-forecast.mjs`: 氣象署降雨預報抓取，並對應到測站。
+* `tools/lib/cwa.mjs`: 兩支氣象署工具共用的下載、重試與授權碼遮蔽。
 * `tools/demo-rain.mjs`: 雨量圖層一鍵 demo（測試資料，不需授權碼）。
-* `.github/workflows/rain-data.yml`: 抓雨量資料並發布到 `rain-data` 分支。
+* `.github/workflows/rain-data.yml`: 抓雨量與預報並發布到 `rain-data` 分支。
 * `.github/workflows/ci.yml`: 每次 push／PR 跑功能測試；main 通過且 Pages 來源為 GitHub Actions 時部署網站。
-* `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。`tests/fixtures/cwa-O-A0002-001.json` 是雨量測試資料：前 3 站的座標與雨量取自氣象署網站 2026-12-25 的 XML 範例，其餘「測試」站為手寫；欄位名稱已與 2026-12-28 真實回應一致（6 小時欄位是 `Past6Hr`，大小寫與其他時段不同，程式取值不分大小寫）。
+* `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。`tests/fixtures/cwa-O-A0002-001.json` 是雨量測試資料：前 3 站的座標與雨量取自氣象署網站 2026-12-25 的 XML 範例，其餘「測試」站為手寫；欄位名稱已與 2026-12-28 真實回應一致（6 小時欄位是 `Past6Hr`，大小寫與其他時段不同，程式取值不分大小寫）。`tests/fixtures/cwa-*-real-20261228.json.gz` 是 2026-12-28 19:16 取得的三份真實回應（雨量觀測、雷達估計、鄉鎮機率），用來驗證解析與對位。
 * `02_data/`: 驗證紀錄、效能數據與截圖。
 
 ---
@@ -128,13 +135,14 @@
 node tests/run-tests.mjs                                   # 功能測試（假 API 資料、時鐘與時區模擬、節氣與假日比對官方表、國家測站與雨量的工具／workflow／圖層）
 node tests/run-tests.mjs --save-screenshots                # 同上，另把雨量版面截圖 (1280／375／320 px) 存到 02_data/
 node tests/rain-tool.mjs                                   # 只測雨量抓取工具與 workflow，不需要瀏覽器
+node tests/rain-forecast-tool.mjs                          # 只測降雨預報工具（含真實回應的對位），不需要瀏覽器
 node tests/real-api.mjs [YYYYMMDD]                         # 真實 API 完整載入，截圖寫入 02_data/
 node tests/screenshot-newyear.mjs [YYYYMMDD]               # 跨年倒數與煙火截圖（模擬時鐘），寫入 02_data/
 node tests/record-api.mjs <資料夾>                          # 錄製真實 API 全部分頁
 node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
 ```
 
-**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`rain-data`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs --save-screenshots`，雨量版面截圖存成該次執行的附件 `rain-screenshots`（保留 14 天）。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`rain.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 6 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
+**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`rain-data`、`rain-data-preview`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs --save-screenshots`，雨量版面截圖存成該次執行的附件 `rain-screenshots`（保留 14 天）。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`rain.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 6 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
 
 ### 年度維護：國定假日（每年 6～7 月執行一次）
 
@@ -181,6 +189,8 @@ node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --
   * 新增雨量圖層（輕量版）：空品／雨量切換、7 個累積時段、縣市篩選、前 20 名排行；資料為氣象署 O-A0002-001，由 GitHub Actions 帶授權碼抓取，授權碼不進網頁與 git。
   * 新增 `tools/demo-rain.mjs`：不需授權碼的一鍵 demo。
   * 上線當天修正：6 小時雨量全部顯示無資料（API 欄位大小寫與其他時段不同）；某時段全部測站沒有數值時，Actions 會發警告。
+* **v3.7.0**（2026-12）:
+  * 雨量圖層新增「未來 1 小時」雷達估計（地圖、排行、彈窗）與測站所在鄉鎮 3 天降雨機率（彈窗）；抓不到或過期時只影響預報，累積雨量照常。
 
 ---
 

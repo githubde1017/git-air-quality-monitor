@@ -1,6 +1,8 @@
-# 抓中央氣象署雨量觀測 (O-A0002-001)，發布到 rain-data 分支的 rain-stations.json，網頁從 raw.githubusercontent.com 讀取。
+# 抓中央氣象署雨量觀測 (O-A0002-001) 與兩種降雨預報 (F-B0046-001、F-D0047-093)，發布到 rain-data 分支的
+# rain-stations.json 與 rain-forecast.json，網頁從 raw.githubusercontent.com 讀取。
 # 授權碼存在 repo secret CWA_API_KEY，不進網頁也不進 git；secret 未設定時只發警告、不發布。
 # rain-data 分支每次都只保留一個 commit (強制覆蓋)，不會讓 repo 歷史變大；其他分支不受影響。
+# 在 main 以外的分支手動執行時，發布到 rain-data-preview，不會動到網站正在用的資料。
 name: 氣象署雨量資料
 
 on:
@@ -16,7 +18,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: rain-data
+  group: rain-data-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -37,17 +39,32 @@ jobs:
       - name: 抓取並整理資料
         env:
           CWA_API_KEY: ${{ secrets.CWA_API_KEY }}
-        run: node tools/fetch-rain.mjs --out out/rain-stations.json --skip-if-no-key
+        run: node tools/fetch-rain.mjs --out out/rain-stations.json --station-index work/station-index.json --skip-if-no-key
+
+      # 預報失敗不影響累積雨量：這一步出錯或逾時，照樣發布上一步的觀測資料
+      - name: 抓取降雨預報並對應到測站
+        if: hashFiles('out/rain-stations.json') != ''
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          CWA_API_KEY: ${{ secrets.CWA_API_KEY }}
+        run: |
+          curl -sf --max-time 30 --create-dirs -o work/prev-forecast.json \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/rain-data/rain-forecast.json" || echo '沒有上一版預報'
+          node tools/fetch-rain-forecast.mjs --index work/station-index.json --prev work/prev-forecast.json --out out/rain-forecast.json
 
       - name: 發布到 rain-data 分支
         if: hashFiles('out/rain-stations.json') != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ github.ref == 'refs/heads/main' && 'rain-data' || 'rain-data-preview' }}
         run: |
           cd out
+          # 預報這次沒有產生：保留上一版，由網頁依時間判斷是否過期
+          [ -f rain-forecast.json ] || cp ../work/prev-forecast.json rain-forecast.json 2>/dev/null || true
           git init -q
-          git checkout -q -b rain-data
-          git add rain-stations.json
+          git checkout -q -b "$TARGET"
+          git add rain-*.json
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -q -m "氣象署雨量資料 $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" rain-data
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$TARGET"
