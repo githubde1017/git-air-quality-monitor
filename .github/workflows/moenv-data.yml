@@ -18,10 +18,10 @@ jobs:
           MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
           APP_ROOT: ${{ github.workspace }}/source-analysis
         working-directory: source-analysis
-        run: time python -m app.cli fetch --county 高雄市 --start 2023-12 --end 2026-11
+        run: time python batch_fetch.py 1600 新北市,臺北市,桃園市,基隆市,新竹縣,新竹市,苗栗縣,宜蘭縣
       - if: always()
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          mkdir -p data && cp source-analysis/data/raw/*.csv.gz data/
-          git add data && git commit -qm '探查資料：高雄市國家測站逐時資料' && git push -q
+          mkdir -p data && cp source-analysis/data/raw/*.csv.gz data/ && ls data | wc -l && du -sh data
+          git add data && git commit -qm '探查資料：國家測站逐時資料（分批）' && git push -q
