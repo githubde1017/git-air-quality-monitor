@@ -21,7 +21,7 @@ const Rain = (() => {
         { key: 'h24', label: '24 小時', breaks: [0.1, 20, 40, 80, 200, 350] },
         { key: 'today', label: '今日', breaks: [0.1, 20, 40, 80, 200, 350] }
     ];
-    const COLORS = ['#9ecae1', '#4292c6', '#08519c', '#7b3fa0', '#c2185b', '#7f0000'];
+    const COLORS = ['#56b4e9', '#1f78c8', '#08306b', '#7b3fa0', '#c2185b', '#7f0000'];   // 最淺一級也要和底圖的海面分得開
     const DRY = '#ffffff', MISSING = '#6c757d';
 
     const state = {
