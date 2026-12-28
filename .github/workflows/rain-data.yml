@@ -2,11 +2,13 @@
 name: 氣象署雨量資料
 on:
   workflow_dispatch:
+    inputs:
+      script: { type: choice, options: [once, collect, year], default: once }
 permissions: {}
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -18,10 +20,6 @@ jobs:
           node-version: 22
       - env:
           CWA_API_KEY: ${{ secrets.CWA_API_KEY }}
-        run: node tools/probe/probe.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: probe
-          path: out
-          retention-days: 1
+          MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
+          SCRIPT: ${{ inputs.script }}
+        run: node "tools/probe/$SCRIPT.mjs"
