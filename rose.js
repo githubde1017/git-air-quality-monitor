@@ -6,6 +6,8 @@ const Rose = (() => {
     const UNITS = { pm25: 'μg/m³', so2: 'ppb', no2: 'ppb' };
     const SEASONS = { all: '全年', spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
     const DISCLAIMER = '方向提示，不是污染源判定';
+    // 台灣時間的季節，月份分法和 cpf.py 相同。預設看當季：全年的圖會混進「冬天本來就高、又吹北風」的季節差異
+    const seasonOf = ms => ['winter', 'spring', 'summer', 'autumn'][Math.floor(Number(new Intl.DateTimeFormat('en', { timeZone: 'Asia/Taipei', month: 'numeric' }).format(ms)) % 12 / 3)];
     const known = s => typeof s?.cpf === 'number' && Number.isFinite(s.cpf);
 
     // base：各風向合計的高濃度比例。信賴區間下限高於 base 的風向才算「明顯偏多」
@@ -55,6 +57,6 @@ const Rose = (() => {
         return root;
     }
 
-    return { NAMES, POLLUTANTS, UNITS, SEASONS, DISCLAIMER, analyze, text, svg };
+    return { NAMES, POLLUTANTS, UNITS, SEASONS, DISCLAIMER, seasonOf, analyze, text, svg };
 })();
 if (typeof module === 'object') module.exports = Rose;   // 給 Node 測試用

@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "/health 回 ok，且有測站、時資料與分析結果",
+      "ok": true,
+      "detail": {
+        "status": "ok",
+        "stations": 14,
+        "hourly_rows": 332905,
+        "cpf_rows": 3120
+      },
+      "ms": 122
+    },
+    {
+      "name": "/api/stations 有測站",
+      "ok": true,
+      "detail": "13 站",
+      "ms": 90
+    },
+    {
+      "name": "每一站的玫瑰圖都讀得到，且帶免責文字",
+      "ok": true,
+      "detail": "13 站",
+      "ms": 102
+    },
+    {
+      "name": "不存在的測站回 404",
+      "ok": true,
+      "detail": 404,
+      "ms": 3
+    },
+    {
+      "name": "本機網頁與共用的玫瑰圖程式讀得到",
+      "ok": true,
+      "detail": "ok",
+      "ms": 35
+    },
+    {
+      "name": "3 分鐘內可用",
+      "ok": true,
+      "detail": "46.6 秒"
+    }
+  ]
+}

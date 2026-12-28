@@ -171,7 +171,7 @@ const Upwind = (() => {
 
     const chipHeight = () => document.getElementById('upwind-chip')?.offsetHeight ?? 0;
 
-    const chosen = { pollutant: 'pm25', season: 'all' };   // 換站時沿用
+    const chosen = { pollutant: 'pm25', season: Rose.seasonOf(Date.now()) };   // 換站時沿用
     function renderRose(box, doc) {
         const has = (p, s) => doc.roses.find(r => r.pollutant === p && r.season === s);
         const rose = has(chosen.pollutant, chosen.season) ?? has(chosen.pollutant, 'all') ?? doc.roses[0];

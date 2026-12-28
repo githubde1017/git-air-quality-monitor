@@ -14,10 +14,10 @@
   .bar { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0 16px; }
   select { font: inherit; padding: 6px 8px; }
   #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
-  .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; background: #fff; color: #222; font: inherit; text-align: left; cursor: pointer; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; background: #fff; color: #222; font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; justify-content: flex-start; }
   .card[aria-pressed="true"] { border: 2px solid #1b4f72; padding: 11px; }
   .card h2 { font-size: 16px; margin: 0 0 6px; }
-  .card svg { display: block; margin: 0 auto 6px; }
+  .card svg { display: block; align-self: center; margin: 0 0 6px; }
   .card div { font-size: 13px; line-height: 1.5; }
   .muted { color: #666; }
   table { border-collapse: collapse; margin-top: 10px; font-size: 13px; }
@@ -30,6 +30,7 @@
 <h1>國家測站污染玫瑰圖</h1>
 <p>扇形越長，表示吹這個方向來的風時，高濃度的小時比例越高。虛線圓是所有風向的平均，橘色是明顯高於平均的風向。</p>
 <p class="warn">方向提示，不是污染源判定。圖上沒有距離、排放量或因果關係。</p>
+<p class="muted">全年的圖會混進季節差異：冬天濃度本來就高，又常吹北風，不代表北邊有污染源。找方向請看單一季節。</p>
 <div class="bar">
   <label>污染物 <select id="pollutant"></select></label>
   <label>季節 <select id="season"></select></label>
@@ -43,6 +44,7 @@ const add = (parent, tag, text, cls) => { const e = parent.appendChild(document.
 const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`${u} 回應 ${r.status}`); return r.json(); };
 for (const [k, t] of Object.entries(Rose.POLLUTANTS)) $('pollutant').add(new Option(t, k));
 for (const [k, t] of Object.entries(Rose.SEASONS)) $('season').add(new Option(t, k));
+$('season').value = Rose.seasonOf(Date.now());
 let docs = [], picked = null;
 
 function detail(st, rose) {

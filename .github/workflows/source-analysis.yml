@@ -1,0 +1,63 @@
+# 本機污染源分析 (source-analysis/) 的測試：在乾淨的 Linux 上用 Docker Compose 從零建起來，跑後端測試與冒煙測試；
+# 另在 Windows PowerShell 5.1 上跑一次 run-all-tests.ps1 的網頁部分。只測試，不部署、不發布資料、不用任何 secret。
+name: 污染源分析測試
+
+on:
+  push:
+    branches-ignore: [moenv-data, moenv-data-preview, rain-data, rain-data-preview, rose-data, gh-pages]
+    paths: ['source-analysis/**', 'rose.js', 'tools/smoke-source.mjs', 'tools/publish-roses.mjs', 'run-all-tests.ps1', '.github/workflows/source-analysis.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-analysis-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: 建立映像
+        working-directory: source-analysis
+        run: docker compose build
+      - name: 啟動服務
+        id: up
+        working-directory: source-analysis
+        run: |
+          s=$(date +%s)
+          docker compose up -d --wait
+          echo "seconds=$(( $(date +%s) - s ))" >> "$GITHUB_OUTPUT"
+      - name: 後端測試
+        working-directory: source-analysis
+        run: docker compose exec -T app python -m pytest -q
+      - name: 冒煙測試
+        run: node tools/smoke-source.mjs --startup-seconds ${{ steps.up.outputs.seconds }}
+      - name: 檢查可發布的檔案（不推送）
+        run: node tools/publish-roses.mjs
+      - name: 失敗時看紀錄
+        if: failure()
+        working-directory: source-analysis
+        run: docker compose logs --tail 100
+
+  windows-script:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: 一鍵測試腳本（網頁部分）
+        shell: powershell
+        run: .\run-all-tests.ps1 -SkipBackend

@@ -30,6 +30,9 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
     ck('玫瑰圖：整體比例依小時數加權，只有信賴區間下限高於整體的風向算明顯', Math.abs(a.base - (900 * 0.6 + 14000 * 0.2) / 14900) < 1e-9 && JSON.stringify(a.flagged) === '[14]' && Rose.text(f) === '高濃度較常伴隨西北風', JSON.stringify(a));
     ck('玫瑰圖：全部樣本不足、或沒有明顯風向時照實說', Rose.text({ ...f, sectors: f.sectors.map(s => ({ ...s, cpf: null })) }) === '樣本不足' && Rose.text({ ...f, sectors: f.sectors.map(s => ({ ...s, cpf: 0.2, ci_low: 0.1 })) }) === '高濃度沒有明顯偏向哪個風向');
 
+    const T = d => Date.parse(`${d}+08:00`);
+    ck('玫瑰圖：季節依台灣時間的月份，月底半夜不會算錯', ['2026-02-28T23:59', '2026-03-01T00:00', '2026-05-31T23:59', '2026-06-01T00:00', '2026-09-01T00:00', '2026-11-30T23:59', '2026-12-01T00:00', '2027-01-15T12:00'].map(d => Rose.seasonOf(T(d))).join() === 'winter,spring,spring,summer,autumn,autumn,winter,winter');
+
     // ---- 測試資料：1 號站在 (22.6, 120.3)，風速 2.5 m/s → 半徑 9 公里 ----
     const time = new Date(Math.floor(NOW / HOUR) * HOUR).toISOString();
     const st = (id, over) => ({ id, name: `測站${id}`, county: '高雄市', pm25: 60, aqi: 120, status: '對敏感族群不健康', pollutant: '細懸浮微粒', pm10: 80, o3: 30, o3_8: 30, no2: 20, so2: 3, co: 0.4, ws: 2.5, wd: 315, time, lat: 22.6, lng: 120.3, ...over });
@@ -94,7 +97,8 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
     await open('1');
     const rs = await page.evaluate(`(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); document.querySelectorAll('.nat-tabs button')[1].click(); await w(400); const q = s => document.querySelector('.nat-rose ' + s);
         const read = () => ({ text: document.querySelector('.nat-rose').innerText, wedges: document.querySelectorAll('.nat-rose path').length, on: [...document.querySelectorAll('.nat-rose path.on')].map(p => +p.dataset.sector), trend: getComputedStyle(document.querySelector('.nat-trend')).display });
-        const a = read(), s = q('select'); s.value = 'so2'; s.onchange(); const b = read(); document.querySelectorAll('.nat-tabs button')[0].click(); const c = getComputedStyle(document.querySelector('.nat-rose')).display + '/' + getComputedStyle(document.querySelector('.nat-trend')).display; return { a, b, c }; })()`);
+        const a = { ...read(), season: document.querySelectorAll('.nat-rose select')[1].value }, s = q('select'); s.value = 'so2'; s.onchange(); const b = read(); document.querySelectorAll('.nat-tabs button')[0].click(); const c = getComputedStyle(document.querySelector('.nat-rose')).display + '/' + getComputedStyle(document.querySelector('.nat-trend')).display; return { a, b, c }; })()`);
+    ck('歷史風向預設看當季', rs.a.season === 'winter', rs.a.season);
     ck('歷史風向：畫出 15 個有樣本的風向，標出西北，有期間、門檻與免責文字', rs.a.wedges === 15 && JSON.stringify(rs.a.on) === '[14]' && rs.a.trend === 'none' && ['高濃度較常伴隨西北風', '2023/12–2026/11', '25 μg/m³ 以上算高', DISCLAIMER].every(t => rs.a.text.includes(t)), JSON.stringify(rs));
     ck('換污染物時期間與單位跟著換；切回趨勢分頁正常', rs.b.text.includes('2025/04–2026/11') && rs.b.text.includes('ppb') && rs.c === 'none/block', JSON.stringify(rs));
 
