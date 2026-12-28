@@ -1,5 +1,6 @@
 # 抓中央氣象署雨量觀測 (O-A0002-001) 與兩種降雨預報 (F-B0046-001、F-D0047-093)，發布到 rain-data 分支的
 # rain-stations.json 與 rain-forecast.json，網頁從 raw.githubusercontent.com 讀取。
+# 同一輪也抓測站的風 (O-A0001-001)，發布成 cwa-wind.json，給國家測站的上風範圍比對用。
 # 授權碼存在 repo secret CWA_API_KEY，不進網頁也不進 git；secret 未設定時只發警告、不發布。
 # rain-data 分支每次都只保留一個 commit (強制覆蓋)，不會讓 repo 歷史變大；其他分支不受影響。
 # 在 main 以外的分支手動執行時，發布到 rain-data-preview，不會動到網站正在用的資料。
@@ -53,6 +54,18 @@ jobs:
             "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/rain-data/rain-forecast.json" || echo '沒有上一版預報'
           node tools/fetch-rain-forecast.mjs --index work/station-index.json --prev work/prev-forecast.json --out out/rain-forecast.json
 
+      # 上風範圍用的風。失敗不影響雨量：照樣發布，風沿用上一版，由網頁依觀測時間判斷是否過期
+      - name: 抓取氣象署測站的風
+        if: hashFiles('out/rain-stations.json') != ''
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          CWA_API_KEY: ${{ secrets.CWA_API_KEY }}
+        run: |
+          curl -sf --max-time 30 --create-dirs -o work/prev-wind.json \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/rain-data/cwa-wind.json" || echo '沒有上一版風資料'
+          node tools/fetch-wind.mjs --out out/cwa-wind.json
+
       - name: 發布到 rain-data 分支
         if: hashFiles('out/rain-stations.json') != ''
         env:
@@ -62,9 +75,10 @@ jobs:
           cd out
           # 預報這次沒有產生：保留上一版，由網頁依時間判斷是否過期
           [ -f rain-forecast.json ] || cp ../work/prev-forecast.json rain-forecast.json 2>/dev/null || true
+          [ -f cwa-wind.json ] || cp ../work/prev-wind.json cwa-wind.json 2>/dev/null || true
           git init -q
           git checkout -q -b "$TARGET"
-          git add rain-*.json
+          git add *.json
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -q -m "氣象署雨量資料 $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$TARGET"
