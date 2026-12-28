@@ -46,7 +46,7 @@
      "Past3hr": {
       "Precipitation": 3.0
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 3.0
      },
      "Past12hr": {
@@ -104,7 +104,7 @@
      "Past3hr": {
       "Precipitation": 0.0
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 0.0
      },
      "Past12hr": {
@@ -162,7 +162,7 @@
      "Past3hr": {
       "Precipitation": 0.0
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 0.0
      },
      "Past12hr": {
@@ -220,7 +220,7 @@
      "Past3hr": {
       "Precipitation": "60.5"
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": "70.0"
      },
      "Past12hr": {
@@ -278,7 +278,7 @@
      "Past3hr": {
       "Precipitation": 99.5
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 140
      },
      "Past12hr": {
@@ -336,7 +336,7 @@
      "Past3hr": {
       "Precipitation": -99
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": -99
      },
      "Past12hr": {
@@ -394,7 +394,7 @@
      "Past3hr": {
       "Precipitation": 0.5
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 0.5
      },
      "Past12hr": {
@@ -452,7 +452,7 @@
      "Past3hr": {
       "Precipitation": -98
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": -98
      },
      "Past12hr": {
@@ -510,7 +510,7 @@
      "Past3hr": {
       "Precipitation": ""
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 1
      },
      "Past12hr": {
@@ -568,7 +568,7 @@
      "Past3hr": {
       "Precipitation": 250
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 400
      },
      "Past12hr": {
@@ -620,7 +620,7 @@
      "Past3hr": {
       "Precipitation": 9
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 9
      },
      "Past12hr": {
@@ -678,7 +678,7 @@
      "Past3hr": {
       "Precipitation": 1
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 2
      },
      "Past12hr": {
@@ -736,7 +736,7 @@
      "Past3hr": {
       "Precipitation": 1
      },
-     "Past6hr": {
+     "Past6Hr": {
       "Precipitation": 1
      },
      "Past12hr": {

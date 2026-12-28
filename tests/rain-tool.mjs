@@ -2,7 +2,7 @@
 //   node tests/rain-tool.mjs
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +31,7 @@ export async function rainToolChecks(check) {
         const doc = r1.code === 0 ? JSON.parse(await readFile(outFile, 'utf8')) : null;
         const by = Object.fromEntries((doc?.stations || []).map(s => [s.id, s]));
         check('fetch-rain：13 筆整理成 11 站 (無 WGS84 略過、重複站留最新)', doc?.count === 11 && doc.stations.length === 11 && !by.TEST08 && by.TEST01?.h1 === 41, r1.out.trim());
-        const fields = { today: 'Now', m10: 'Past10Min', h1: 'Past1hr', h3: 'Past3hr', h6: 'Past6hr', h12: 'Past12hr', h24: 'Past24hr' };
+        const fields = { today: 'Now', m10: 'Past10Min', h1: 'Past1hr', h3: 'Past3hr', h6: 'Past6Hr', h12: 'Past12hr', h24: 'Past24hr' };
         const mismatch = [];
         for (const id of ['466940', '466900', 'C1I230', 'TEST01', 'TEST02']) {
             const src = raw.records.Station.find(s => s.StationId === id);
@@ -46,6 +46,14 @@ export async function rainToolChecks(check) {
 
         const future = normalize(raw, Date.parse('2026-12-12T12:30:00+08:00'));
         check('fetch-rain：觀測時間比現在晚超過 1 小時的紀錄會略過', future.stations.length === 1 && future.stations[0].id === 'TEST07', `${future.stations.length} 站`);
+
+        // 2026-12-28 上線後發現：6 小時欄位大小寫與其他時段不同，全部測站變成無資料
+        const upper = normalize({ records: { Station: raw.records.Station.map(s => ({ ...s, RainfallElement: Object.fromEntries(Object.entries(s.RainfallElement).map(([k, v]) => [k.toUpperCase(), v])) })) } });
+        check('fetch-rain：雨量欄位名稱不分大小寫', JSON.stringify(upper.stations) === JSON.stringify(doc?.stations));
+        const renamed = path.join(tmp, 'renamed.json'), outR = path.join(tmp, 'r.json');
+        await writeFile(renamed, JSON.stringify(raw).replaceAll('"Past6Hr"', '"Past360Min"'));
+        const rn = await run(['--input', renamed, '--out', outR, '--min', '5']);
+        check('fetch-rain：某時段全部測站沒有數值時發警告並列出目前欄位，其他時段照常輸出', rn.code === 0 && existsSync(outR) && /::warning::Past6hr 全部測站都沒有數值.*Past360Min/.test(rn.out), rn.out.trim());
 
         const outB = path.join(tmp, 'b.json');
         const few = await run(['--input', FIXTURE, '--out', outB]);

@@ -42,6 +42,13 @@ function fail(msg) {
     process.exit(1);
 }
 
+// 欄位名稱大小寫不一 (實際回應的 6 小時欄位與其他時段寫法不同)：不分大小寫取值
+function elementOf(r, field) {
+    const el = r?.RainfallElement ?? {};
+    const k = Object.keys(el).find(x => x.toLowerCase() === field.toLowerCase());
+    return k === undefined ? undefined : el[k]?.Precipitation;
+}
+
 // 雨量值轉換。回傳 { mm, flag }：mm 為 null 表示沒有可用數值，絕不把缺值寫成 0。
 //   -99 缺值／異常 → null；X 儀器故障 → null；T 雨跡 → 0 並標 trace
 //   -98 連續 6 小時無降水 → 6 小時以內的時段為 0，更長的時段無法確定 → null
@@ -99,7 +106,7 @@ export function normalize(raw, now = Date.now()) {
         };
         const notes = {};
         for (const [k, w] of Object.entries(WINDOWS)) {
-            const v = readRain(r?.RainfallElement?.[w.field]?.Precipitation, w.hours);
+            const v = readRain(elementOf(r, w.field), w.hours);
             st[k] = v.mm;
             if (v.flag) {
                 flags[v.flag] = (flags[v.flag] || 0) + 1;
@@ -170,6 +177,11 @@ if (isMain) {
     if (stations.length < min) fail(`有效測站只有 ${stations.length} 站（原始 ${total} 筆，略過 ${skipped} 筆），少於 ${min}，不寫檔`);
     const withValues = stations.filter(s => s.h1 !== null && s.h24 !== null).length;
     if (withValues < minValues) fail(`1 小時與 24 小時都有數值的測站只有 ${withValues} 站，少於 ${minValues}（欄位或代碼定義可能變了；特殊值次數：${flagText}），不寫檔`);
+    // 某個時段全部測站都沒有數值：多半是欄位改名。其他時段照常發布，但要看得到警告
+    const emptyWindows = Object.keys(WINDOWS).filter(k => stations.every(s => s[k] === null));
+    if (emptyWindows.length > 0) {
+        console.log(`::warning::${emptyWindows.map(k => WINDOWS[k].field).join('、')} 全部測站都沒有數值，欄位可能改名；目前欄位：${Object.keys(stationList(raw)[0]?.RainfallElement ?? {}).join('、')}`);
+    }
     if (flags.unknown) console.log(`::warning::雨量資料出現 ${flags.unknown} 個文件沒有定義的值，已當作無資料`);
     const latest = stations.reduce((a, s) => (s.time > a ? s.time : a), '');
     const doc = {
