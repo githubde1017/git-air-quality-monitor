@@ -18,7 +18,9 @@ jobs:
           MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
           APP_ROOT: ${{ github.workspace }}/source-analysis
         working-directory: source-analysis
-        run: time python batch_fetch.py 1600 新北市,臺北市,桃園市,基隆市,新竹縣,新竹市,苗栗縣,宜蘭縣
+        run: |
+          cp ../data/*.csv.gz data/raw/
+          time python batch_fetch.py 1500 新北市,臺中市,彰化縣,臺南市,屏東縣,南投縣,雲林縣,嘉義縣,嘉義市
       - if: always()
         run: |
           git config user.name 'github-actions[bot]'
