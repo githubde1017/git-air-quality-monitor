@@ -11,6 +11,8 @@ import { moenvHistoryChecks } from './moenv-history-tool.mjs';
 import { nationalPageChecks } from './national-page.mjs';
 import { upwindChecks } from './upwind-page.mjs';
 import { locateChecks } from './locate.mjs';
+import { windToolChecks } from './wind-tool.mjs';
+import { windPageChecks } from './wind-page.mjs';
 import { countyFrameChecks } from './county-frame.mjs';
 import { rainToolChecks } from './rain-tool.mjs';
 import { rainForecastChecks } from './rain-forecast-tool.mjs';
@@ -75,11 +77,11 @@ await ensureCdnCache();
 const server = await startServer(ROOT);
 const browser = await launchBrowser();
 
-async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast, history, rose } = {}) {
+async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast, history, rose, wind } = {}) {
     const page = await browser.newPage();
     if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
     await page.setViewport(1366, 768);
-    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast, history, rose));
+    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast, history, rose, wind));
     await page.addInitScript(CLOCK_INIT);
     await page.goto(server.url);
     if (closeModal) await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
@@ -93,8 +95,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.11.1', /<title>[^<]*v3\.11\.1<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.11.1)', /^# .*v3\.11\.1/m.test(readme));
+        check('index.html 標題為 v3.12.0', /<title>[^<]*v3\.12\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.12.0)', /^# .*v3\.12\.0/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -1001,10 +1003,12 @@ try {
     if (!process.env.AQ_ROOT) {
         await moenvHistoryChecks(check);
         await rainToolChecks(check);
+        await windToolChecks(check);
         await rainForecastChecks(check);
         const ctx = { ROOT, NOW, openPage, check, noErrors, waitDone: DONE, pages: MIXED };
         await nationalPageChecks(ctx);
         await upwindChecks(ctx);
+        await windPageChecks(ctx);
         await locateChecks(ctx);
         await countyFrameChecks(ctx);
         await rainPageChecks(ctx);

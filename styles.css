@@ -112,6 +112,7 @@ button.upwind-line:hover { transform: none; }
 #upwind-chip { display: none; position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(430px, calc(100% - 380px)); padding: 8px 34px 8px 12px; background: #fff; color: #222; border: 2px solid #6a1b9a; border-radius: 8px; z-index: 1000; font-size: 13px; line-height: 1.45; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
 #upwind-chip.open { display: block; }
 #upwind-chip strong { color: #4a148c; }
+.upwind-arrow { pointer-events: none; }
 .upwind-close { position: absolute; top: 0; right: 0; width: 32px; height: 32px; padding: 0; background: none; color: #444; font-size: 20px; line-height: 1; }
 .upwind-close:hover { transform: none; }
 /* 小地圖放不下：彈窗開著時先收起說明 (彈窗裡有同樣的免責文字)，看扇形時圖例讓位 */
@@ -286,4 +287,4 @@ body.rain-mode .btn-grid { grid-template-columns: 1fr 1fr; }
 @keyframes map-radar {
     0% { width: 10px; height: 10px; opacity: 1; border-width: 3px; }
     100% { width: 60px; height: 60px; opacity: 0; border-width: 1px; }
-}
+}
