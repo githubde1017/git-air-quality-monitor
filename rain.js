@@ -165,6 +165,13 @@ const Rain = (() => {
         render();
     }
 
+    // 彈窗連同邊框不超出地圖：320px 手機的內容寬度要縮到 260px
+    function popupSize() {
+        const { x, y } = map.getSize();
+        const maxWidth = Math.max(200, Math.min(290, x - 60));
+        return { minWidth: Math.min(250, maxWidth), maxWidth, maxHeight: Math.max(200, y - 90) };
+    }
+
     // 3 天降雨機率表：一列一天，一欄 3 小時
     function popTable(info) {
         const table = document.createElement('table');
@@ -250,7 +257,7 @@ const Rain = (() => {
             if (!m) {
                 m = L.circleMarker([rec.lat, rec.lng], { pane: PANE, renderer, ...styleFor(cls) });
                 // 開啟時才產生內容；高度不超過地圖，手機上內容較長時在彈窗內捲動
-                m.bindPopup(() => buildPopup(m.rainRec), { minWidth: 250, maxWidth: 290, maxHeight: Math.max(200, map.getSize().y - 90) });
+                m.bindPopup(() => buildPopup(m.rainRec), popupSize());
                 markers.set(rec.id, m);
             } else {
                 m.setLatLng([rec.lat, rec.lng]);
@@ -482,6 +489,8 @@ const Rain = (() => {
         $('rain-county').onchange = e => setCounty(e.target.value);
         $('rain-refresh').onclick = () => load();
         setInterval(tick, 30 * 1000);
+        // 手機轉向後地圖大小改變，彈窗上限跟著調整 (下次開啟時生效)
+        map.on('resize', () => { const size = popupSize(); for (const m of markers.values()) Object.assign(m.getPopup().options, size); });
         document.addEventListener('visibilitychange', tick);
     });
 

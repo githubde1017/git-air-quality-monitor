@@ -232,6 +232,10 @@ export async function rainLayoutChecks({ NOW, openPage, check, noErrors, waitDon
             return { map: [box.left, box.top, box.right, box.bottom].map(Math.round), popup: [b.left, b.top, b.right, b.bottom].map(Math.round), table: [t.left, t.right].map(Math.round), content: [c.left, c.right].map(Math.round) }; })()`);
         check(`預報彈窗 ${w}px：整個彈窗在地圖範圍內，機率表沒有超出彈窗`, p.popup[0] >= p.map[0] && p.popup[1] >= p.map[1] && p.popup[2] <= p.map[2] && p.popup[3] <= p.map[3] && p.table[0] >= p.content[0] - 1 && p.table[1] <= p.content[1] + 1, JSON.stringify(p));
         await saveScreenshot?.(page, `rain_forecast_${w}`);
+        const small = await page.evaluate(`(async () => { map.closePopup(); const c = map.getContainer(); c.style.height = '330px'; map.invalidateSize({ animate: false }); const r = Rain.ranking()[0]; map.setView([r.lat, r.lng], 11, { animate: false });
+            Rain.markers.get(r.id).openPopup(); await new Promise(x => setTimeout(x, 900)); const b = Rain.markers.get(r.id).getPopup().getElement().getBoundingClientRect(), box = c.getBoundingClientRect();
+            c.style.height = ''; map.invalidateSize({ animate: false }); return { map: [box.top, box.bottom].map(Math.round), popup: [b.top, b.bottom].map(Math.round) }; })()`);
+        check(`預報彈窗 ${w}px：地圖變矮 (手機轉向) 後仍完整在地圖內`, small.popup[0] >= small.map[0] && small.popup[1] <= small.map[1], JSON.stringify(small));
         await page.evaluate(`map.closePopup(); Rain.setWindow('h24'); true`);
     }
     noErrors(page, '雨量版面');
