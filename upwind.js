@@ -54,7 +54,7 @@ const Upwind = (() => {
     function describe(rec, w, r) {
         const first = `${rec.name}的上風範圍：${windText(rec.ws, rec.wd)}，${w.km.toFixed(1)} 公里`;
         const val = typeof rec.val === 'number' ? `${rec.val} μg/m³` : '無資料';
-        const second = r.total === 0 ? '範圍內沒有即時的感測器'
+        const second = r.total === 0 ? (syncPromise ? '感測器資料載入中' : '範圍內沒有即時的感測器')
             : !r.stationHigh ? `此站 PM2.5 目前不高（${val}），範圍內有 ${r.total} 個感測器`
             : `範圍內 ${r.total} 個感測器，${r.high.length} 個也偏高（${Math.round(r.limit * 10) / 10} μg/m³ 以上）`;
         return [first, second];
@@ -169,6 +169,10 @@ const Upwind = (() => {
         return s;
     }
 
+    function legendRight() {
+        const e = document.querySelector('.map-floating-legend');
+        return !e || getComputedStyle(e).visibility === 'hidden' ? 10 : e.offsetLeft + e.offsetWidth;
+    }
     const chipHeight = () => document.getElementById('upwind-chip')?.offsetHeight ?? 0;
 
     const chosen = { pollutant: 'pm25', season: Rose.seasonOf(Date.now()) };   // 換站時沿用
@@ -198,8 +202,8 @@ const Upwind = (() => {
                 select(rec);
                 map.closePopup();
                 if (!current?.bounds) return;
-                // 上方留給倒數計時，下方留給說明，測站和扇形都不被蓋住
-                map.fitBounds(current.bounds, { paddingTopLeft: [30, 75], paddingBottomRight: [30, chipHeight() + 45], maxZoom: 14 });
+                // 上方留給倒數計時，下方留給說明，左邊留給圖例 (手機上圖例會讓位)，測站和扇形都不被蓋住
+                map.fitBounds(current.bounds, { paddingTopLeft: [legendRight() + 20, 75], paddingBottomRight: [30, chipHeight() + 45], maxZoom: 14 });
             };
         }
         box.insertBefore(line, trendBox);
