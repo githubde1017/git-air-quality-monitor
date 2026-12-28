@@ -10,15 +10,18 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
-          persist-credentials: true
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
+          python-version: '3.12'
+      - run: pip install -q -r source-analysis/requirements.txt
       - env:
           MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
-        run: node tools/probe/probe.mjs
-      - run: |
+          APP_ROOT: ${{ github.workspace }}/source-analysis
+        working-directory: source-analysis
+        run: time python -m app.cli fetch --county 高雄市 --start 2023-12 --end 2026-11
+      - if: always()
+        run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          mkdir -p data && cp source-analysis/data/raw/*.csv.gz data/
           git add data && git commit -qm '探查資料：高雄市國家測站逐時資料' && git push -q
