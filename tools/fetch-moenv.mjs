@@ -19,9 +19,9 @@ function arg(name, def) {
     return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
 }
 
-const key = process.env.MOENV_API_KEY || '';
+export const key = process.env.MOENV_API_KEY || '';
 // 任何要印出的文字都先遮掉 key
-const redact = s => (key ? String(s).split(key).join('***') : String(s));
+export const redact = s => (key ? String(s).split(key).join('***') : String(s));
 
 function fail(msg) {
     console.error(`❌ ${redact(msg)}`);
@@ -29,7 +29,7 @@ function fail(msg) {
 }
 
 // 欄位名稱大小寫不一 (pm2.5／PM2.5)：統一轉小寫後取值
-function lower(rec) {
+export function lower(rec) {
     const o = {};
     for (const [k, v] of Object.entries(rec || {})) o[k.toLowerCase()] = v;
     return o;
@@ -49,10 +49,23 @@ export function parseTwTime(s) {
     return Date.UTC(y, mo - 1, d, h - 8, mi, se || 0);
 }
 
-function num(v) {
+// 缺值在 API 裡是空字串或 "-"：一律回 null，不可變成 0
+export function num(v) {
     if (v === null || v === undefined || String(v).trim() === '') return null;
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
+}
+
+// 濃度與風速不會是負值，負值當缺值
+function nonNeg(v) {
+    const n = num(v);
+    return n !== null && n >= 0 ? n : null;
+}
+
+// 風向 (度)，風的來向：0／360 為北、90 為東。超出 0–360 當缺值
+export function windDir(v) {
+    const n = nonNeg(v);
+    return n !== null && n <= 360 ? n : null;
 }
 
 export function normalize(raw) {
@@ -76,6 +89,9 @@ export function normalize(raw) {
             aqi: num(r.aqi),
             status: String(r.status ?? ''),
             pollutant: String(r.pollutant ?? ''),
+            // 單位：pm10 μg/m³；o3、o3_8、no2、so2 ppb；co ppm；ws 公尺/秒；wd 度 (來向)
+            pm10: nonNeg(r.pm10), o3: nonNeg(r.o3), o3_8: nonNeg(r.o3_8hr), no2: nonNeg(r.no2), so2: nonNeg(r.so2), co: nonNeg(r.co),
+            ws: nonNeg(r.wind_speed), wd: windDir(r.wind_direc),
             time: new Date(time).toISOString(),
             lat, lng
         });
@@ -83,9 +99,9 @@ export function normalize(raw) {
     return { total: records.length, stations: [...byId.values()] };
 }
 
-async function download() {
-    if (!key) fail('沒有設定環境變數 MOENV_API_KEY（GitHub repo secret）');
-    const url = `${API_BASE}/${DATASET}?format=JSON&limit=1000&offset=0&api_key=${encodeURIComponent(key)}`;
+export async function download(dataset = DATASET, query = '&limit=1000&offset=0') {
+    if (!key) throw new Error('沒有設定環境變數 MOENV_API_KEY（GitHub repo secret）');
+    const url = `${API_BASE}/${dataset}?format=JSON${query}&api_key=${encodeURIComponent(key)}`;
     let lastErr;
     for (let i = 0; i < RETRIES; i++) {
         try {
@@ -137,6 +153,8 @@ if (isMain) {
     if (result.stations.length < min) fail(`有效測站只有 ${result.stations.length} 站（原始 ${result.total} 筆），少於 ${min}，不寫檔`);
     const withPm = result.stations.filter(s => s.pm25 !== null).length;
     if (withPm < minPm) fail(`有 PM2.5 數值的測站只有 ${withPm} 站，少於 ${minPm}（欄位名稱可能變了），不寫檔`);
+    // 風向風速欄位改名時 PM2.5 仍正常：照常發布，但在 Actions 留下警告，不要靜靜地整批變無資料
+    if (result.stations.every(s => s.wd === null)) console.log('::warning::全部測站都沒有風向數值（wind_direc 欄位名稱可能變了）');
     const latest = result.stations.reduce((a, s) => (s.time > a ? s.time : a), '');
     const doc = {
         source: `環境部環境資料開放平臺 ${DATASET} 空氣品質指標(AQI)`,

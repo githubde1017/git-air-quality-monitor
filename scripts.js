@@ -114,6 +114,7 @@ function nationalRepo(loc = window.location) {
     return m && seg && !/\.html?$/i.test(seg) ? `${m[1]}/${seg}` : NATIONAL_REPO_DEFAULT;
 }
 const NATIONAL_URL = `https://raw.githubusercontent.com/${nationalRepo()}/moenv-data/moenv-stations.json`;
+const TREND_URL = `https://raw.githubusercontent.com/${nationalRepo()}/moenv-data/moenv-history.json`;   // 最近 24 小時，點開國家測站時才下載
 // 國家測站每小時發布，再加上排程與 CDN 快取延遲，門檻放寬為 3 小時
 const NATIONAL_STALE_MS = 3 * 60 * 60 * 1000;
 
@@ -302,6 +303,64 @@ const national = { recs: [], latest: null, ok: null, error: '' };
 const nationalLayer = L.layerGroup().addTo(map);
 const nationalMarkers = new Map();   // id -> marker；同步時重用，開著的彈窗不會被關掉
 
+// 彈窗的污染物欄位：[資料欄位, 顯示名稱, 單位]
+const POLLUTANTS = [['val', 'PM2.5', 'μg/m³'], ['pm10', 'PM10', 'μg/m³'], ['o3', '臭氧 O₃', 'ppb'], ['no2', 'NO₂', 'ppb'], ['so2', 'SO₂', 'ppb'], ['co', 'CO', 'ppm']];
+// 缺值 (null) 顯示「無資料」；undefined 表示資料檔還是沒有這個欄位的舊版，整欄不顯示
+const optNum = v => (v === undefined ? undefined : typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+// --- 風向 ---
+// wd 是風的來向 (0／360 北、90 東)，與氣象署慣例相同；箭頭畫的是相反方向，也就是風吹去的方向。
+// 0.2 m/s 以下視為靜風，風向沒有代表性，不畫箭頭
+const CALM_MS = 0.2;
+const WIND_NAMES = ['北', '北北東', '東北', '東北東', '東', '東南東', '東南', '南南東', '南', '南南西', '西南', '西南西', '西', '西北西', '西北', '北北西'];
+
+function windText(ws, wd) {
+    if (ws === null && wd === null) return '無資料';
+    const speed = ws === null ? '風速無資料' : `${ws} m/s`;
+    if (ws !== null && ws <= CALM_MS) return `靜風（${speed}）`;
+    if (wd === null) return `風向無資料，${speed}`;
+    return `${WIND_NAMES[Math.round(wd / 22.5) % 16]}風（${wd}°），${speed}`;
+}
+
+// 要畫的箭頭角度 (風吹去的方向)；不該畫時回 null
+function windArrow(rec) {
+    const ok = typeof rec.ws === 'number' && typeof rec.wd === 'number' && rec.ws > CALM_MS && rec.wd <= 360 && !isStale(rec.time, Date.now(), NATIONAL_STALE_MS);
+    return ok ? (rec.wd + 180) % 360 : null;
+}
+
+// 國家測站圓點加風向箭頭：畫在同一張 canvas，不增加 DOM 元素；點擊範圍仍是圓點本身，箭頭不會擋住別的測站
+const ARROW_LEN = 14;   // 箭頭超出圓邊的長度 (px)
+const NationalMarker = L.CircleMarker.extend({
+    options: { windTo: null },
+    _updateBounds() {
+        L.CircleMarker.prototype._updateBounds.call(this);
+        const { min, max } = this._pxBounds;
+        this._pxBounds = L.bounds(min.subtract([ARROW_LEN, ARROW_LEN]), max.add([ARROW_LEN, ARROW_LEN]));   // 重畫時連箭頭一起清掉
+    },
+    _updatePath() {
+        L.CircleMarker.prototype._updatePath.call(this);
+        if (this.options.windTo !== null && this._renderer._drawing && !this._empty()) drawWindArrow(this._renderer._ctx, this._point, this._radius, this.options.windTo);
+    }
+});
+
+function drawWindArrow(ctx, point, radius, toDeg) {
+    ctx.save();
+    ctx.translate(point.x, point.y);
+    ctx.rotate(toDeg * Math.PI / 180);   // 之後 -y 方向就是風吹去的方向
+    const from = -radius, tip = -(radius + ARROW_LEN - 1);
+    ctx.lineJoin = 'round';
+    // 先描白邊再填黑，深淺底圖上都看得清楚
+    for (const [color, width] of [['#fff', 3], ['#111', 0]]) {
+        ctx.beginPath();
+        ctx.moveTo(-1.5, from); ctx.lineTo(-1.5, tip + 7); ctx.lineTo(-5, tip + 7); ctx.lineTo(0, tip);
+        ctx.lineTo(5, tip + 7); ctx.lineTo(1.5, tip + 7); ctx.lineTo(1.5, from);
+        ctx.closePath();
+        ctx.globalAlpha = 1;
+        if (width) { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); } else { ctx.fillStyle = color; ctx.fill(); }
+    }
+    ctx.restore();
+}
+
 async function fetchNational() {
     try {
         await loadNational();
@@ -331,6 +390,7 @@ async function loadNational() {
                 pollutant: String(s?.pollutant ?? ''),   // 舊版資料沒有此欄位：不顯示
                 aqi: s?.aqi === null || s?.aqi === undefined ? null : String(s.aqi),
                 val, time: t,
+                ...Object.fromEntries(['pm10', 'o3', 'no2', 'so2', 'co', 'ws', 'wd'].map(k => [k, optNum(s?.[k])])),
                 lat: Number(s?.lat), lng: Number(s?.lng)
             };
         }).filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng));
@@ -355,19 +415,167 @@ async function loadNational() {
 }
 
 function buildNationalPopup(rec) {
-    const box = document.createElement('div');
-    const title = document.createElement('strong');
-    title.textContent = `${rec.name}（環境部國家測站）`;
-    box.appendChild(title);
-    const lines = [`縣市: ${rec.city}`, `PM2.5: ${displayValue(rec)}`, `AQI: ${rec.aqi ?? '無資料'}${rec.status ? `（${rec.status}）` : ''}`,
+    const lines = [`縣市: ${rec.city}`, `AQI: ${rec.aqi ?? '無資料'}${rec.status ? `（${rec.status}）` : ''}`,
                    ...(rec.pollutant ? [`主要污染物: ${rec.pollutant}`] : []),
-                   `等級: ${rec.level}（依 ${rec.levelBasis}）`, `發布: ${formatTW(rec.time)}`];
-    for (const line of lines) {
-        box.appendChild(document.createElement('br'));
-        box.appendChild(document.createTextNode(line));
+                   `等級: ${rec.level}（依 ${rec.levelBasis}）`];
+    const box = popupBox(`${rec.name}（環境部國家測站）`, lines);
+    const add = (cls, text = '') => {
+        const div = document.createElement('div');
+        div.className = cls;
+        div.textContent = text;
+        box.appendChild(div);
+        return div;
+    };
+    const grid = add('nat-obs');
+    for (const [key, label, unit] of POLLUTANTS) {
+        if (rec[key] === undefined) continue;
+        const span = document.createElement('span');
+        span.textContent = `${label}: ${rec[key] === null ? '無資料' : `${rec[key]} ${unit}`}`;
+        grid.appendChild(span);
     }
+    if (rec.ws !== undefined || rec.wd !== undefined) add('nat-line', `風: ${windText(rec.ws ?? null, rec.wd ?? null)}`);
+    add('nat-line', `發布: ${formatTW(rec.time)}`);
+    const trendBox = add('nat-trend');
+    renderTrend(trendBox, rec);
+    // 內容先開出來，趨勢抓到後再補上；高度已預留，彈窗不會跳動
+    loadTrend().then(changed => { if (changed) renderTrend(trendBox, rec); });
     return box;
 }
+
+// --- 國家測站 24 小時趨勢 (AQI、PM2.5) ---
+// 每站兩條長度 24 的陣列，每小時一格；沒有資料的小時是 null，線在那裡斷開，不連成假的線
+const TREND_REFRESH_MS = 10 * 60 * 1000;
+const TREND_HOURS = 24;
+const HOUR_MS = 3600 * 1000;
+const TREND_SERIES = [['aqi', 'AQI', 50], ['pm25', 'PM2.5', 20]];   // [欄位, 名稱, 縱軸上限至少多少]：空氣很好時不把小波動放大
+const trend = { ok: null, start: null, stations: {}, nextAt: 0, loading: null };
+
+// 回傳這次有沒有真的去抓 (true 表示要重畫)
+async function loadTrend() {
+    if (!trend.loading && Date.now() < trend.nextAt) return false;
+    trend.loading ??= (async () => {
+        try {
+            const json = await fetchPage(`${TREND_URL}?t=${Math.floor(Date.now() / TREND_REFRESH_MS)}`);
+            const start = Date.parse(String(json?.start ?? ''));
+            if (!Number.isFinite(start) || typeof json.stations !== 'object' || json.stations === null) throw new Error('趨勢資料格式不符');
+            Object.assign(trend, { ok: true, start, stations: json.stations });
+        } catch (e) {
+            trend.ok = false;   // 保留上次的趨勢；圖上有起訖時間，看得出是哪段時間
+            console.warn('24 小時趨勢取得失敗', e);
+        }
+        trend.nextAt = Date.now() + (trend.ok ? TREND_REFRESH_MS : 60 * 1000);   // 失敗時 1 分鐘後再點開就會重試
+        trend.loading = null;
+    })();
+    await trend.loading;
+    return true;
+}
+
+function trendValues(rec, key) {
+    const arr = trend.stations[rec.id.replace(/^moenv-/, '')]?.[key];
+    return Array.from({ length: TREND_HOURS }, (_, i) => optNum(Array.isArray(arr) ? arr[i] : null) ?? null);
+}
+
+const trendHour = i => {
+    const d = new Date(trend.start + i * HOUR_MS + TW_OFFSET_MS);
+    return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${d.getUTCHours()} 時`;
+};
+
+function renderTrend(box, rec) {
+    const series = TREND_SERIES.map(([key, label, minTop]) => ({ label, minTop, vals: trendValues(rec, key) }));
+    const count = Math.max(...series.map(s => s.vals.filter(v => v !== null).length));
+    const note = document.createElement('div');
+    note.className = 'nat-note';
+    if (trend.start === null || count === 0) {
+        note.textContent = trend.ok === null ? '24 小時趨勢：載入中…' : trend.start === null ? '24 小時趨勢：暫時無法取得' : '24 小時趨勢：此站沒有資料';
+        box.replaceChildren(note);
+        return;
+    }
+    // 標題列平常寫說明，滑過或點圖時換成那個小時的數值：少占一行，320px 手機才放得下
+    const summary = `24 小時趨勢（${count < TREND_HOURS ? `只有 ${count} 小時有資料，` : ''}點圖看數值）`;
+    note.textContent = summary;
+    const row = document.createElement('div');
+    row.className = 'nat-charts';
+    const charts = series.map(s => trendChart(s));
+    row.append(...charts.map(c => c.el));
+    // 兩張圖共用同一個時間：滑過或點任一張，都顯示那個小時的兩個數值
+    const show = i => {
+        charts.forEach(c => c.mark(i));
+        note.textContent = i === null ? summary : `${trendHour(i)}：${series.map(s => `${s.label} ${s.vals[i] ?? '無資料'}`).join('，')}`;
+    };
+    for (const c of charts) {
+        const pick = e => {
+            const r = c.svg.getBoundingClientRect();
+            show(Math.max(0, Math.min(TREND_HOURS - 1, Math.round((e.clientX - r.left) / r.width * TREND_W / TREND_STEP - 0.5))));
+        };
+        c.svg.addEventListener('pointerdown', pick);
+        c.svg.addEventListener('pointermove', pick);
+        c.svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') show(null); });
+    }
+    box.replaceChildren(note, row);
+}
+
+const TREND_W = 120, TREND_H = 44, TREND_STEP = TREND_W / TREND_HOURS;
+
+function trendChart({ label, minTop, vals }) {
+    const svgEl = (tag, attrs) => {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        return el;
+    };
+    const known = vals.filter(v => v !== null);
+    const lo = Math.min(...known), hi = Math.max(...known);
+    const range = known.length === 0 ? '無資料' : lo === hi ? String(lo) : `${lo}–${hi}`;
+    const top = Math.max(minTop, hi) * 1.1;
+    const x = i => (i + 0.5) * TREND_STEP;
+    const y = v => TREND_H - 1 - v / top * (TREND_H - 4);
+    const svg = svgEl('svg', { viewBox: `0 0 ${TREND_W} ${TREND_H}`, role: 'img', 'aria-label': `${label} 最近 24 小時，範圍 ${range}` });
+    svg.appendChild(svgEl('line', { x1: 0, x2: TREND_W, y1: TREND_H - 0.5, y2: TREND_H - 0.5, class: 'axis' }));
+    // 連續有資料的小時連成線；中間缺一小時就斷開，前後都缺的單點畫成圓點
+    let d = '';
+    vals.forEach((v, i) => {
+        if (v === null) return;
+        const prev = i > 0 && vals[i - 1] !== null, next = i + 1 < vals.length && vals[i + 1] !== null;
+        d += `${prev ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+        if (!prev && !next) svg.appendChild(svgEl('circle', { cx: x(i), cy: y(v), r: 1.8, class: 'dot1' }));
+    });
+    if (d) svg.appendChild(svgEl('path', { d, class: 'line' }));
+    const cursor = svgEl('line', { y1: 0, y2: TREND_H, class: 'cursor', visibility: 'hidden' });
+    const dot = svgEl('circle', { r: 3, class: 'mark', visibility: 'hidden' });
+    svg.append(cursor, dot);
+    const el = document.createElement('div');
+    const cap = document.createElement('div'), axis = document.createElement('div');
+    cap.className = 'nat-cap';
+    cap.textContent = `${label} ${range}`;
+    axis.className = 'nat-axis';
+    for (const i of [0, TREND_HOURS - 1]) axis.appendChild(document.createElement('span')).textContent = trendHour(i);
+    el.append(cap, svg, axis);
+    return {
+        el, svg,
+        mark(i) {
+            const on = i !== null;
+            cursor.setAttribute('visibility', on ? 'visible' : 'hidden');
+            dot.setAttribute('visibility', on && vals[i] !== null ? 'visible' : 'hidden');
+            if (!on) return;
+            cursor.setAttribute('x1', x(i));
+            cursor.setAttribute('x2', x(i));
+            if (vals[i] !== null) { dot.setAttribute('cx', x(i)); dot.setAttribute('cy', y(vals[i])); }
+        }
+    };
+}
+
+// 彈窗連同邊框不超出地圖；地圖很矮時在彈窗內捲動
+function nationalPopupSize() {
+    const { x, y } = map.getSize();
+    const maxWidth = Math.max(200, Math.min(290, x - 60));
+    return { minWidth: Math.min(250, maxWidth), maxWidth, maxHeight: Math.max(180, y - 60) };
+}
+
+// 小地圖上，倒數計時、過期警示與圖例會蓋住彈窗：國家測站彈窗開著時先藏起來 (雨量彈窗由 rain.js 處理)
+map.on('popupopen popupclose', e => {
+    const { x, y } = map.getSize();
+    document.body.classList.toggle('national-popup-open', e.type === 'popupopen' && e.popup._source instanceof NationalMarker && (x < 700 || y < 560));
+});
+map.on('resize', () => { const size = nationalPopupSize(); for (const m of nationalMarkers.values()) Object.assign(m.getPopup().options, size); });
 
 function drawNational() {
     const check = document.getElementById('national-check');
@@ -377,16 +585,18 @@ function drawNational() {
         keep.add(rec.id);
         let m = nationalMarkers.get(rec.id);
         if (!m) {
-            m = L.circleMarker([rec.lat, rec.lng], {
+            m = new NationalMarker([rec.lat, rec.lng], {
                 pane: NATIONAL_PANE, renderer: nationalRenderer, radius: 9,
                 color: '#111', weight: 3, fillOpacity: 0.95
             });
+            m.bindPopup(() => buildNationalPopup(m.nationalRec), nationalPopupSize());
             nationalMarkers.set(rec.id, m);
         } else {
             m.setLatLng([rec.lat, rec.lng]);
         }
-        m.setStyle({ fillColor: getColor(rec.level) });
-        m.bindPopup(() => buildNationalPopup(rec));   // Leaflet 會重用同一個 popup 並更新內容，已開啟的彈窗維持開啟
+        m.setStyle({ fillColor: getColor(rec.level), windTo: windArrow(rec) });
+        m.nationalRec = rec;
+        if (m.isPopupOpen()) m.getPopup().update();   // 已開啟的彈窗維持開啟，內容換成最新
         rec.marker = m;
         if (show) nationalLayer.addLayer(m); else nationalLayer.removeLayer(m);
     }
@@ -848,7 +1058,8 @@ function recheckStaleness() {
     let natChanged = false;
     for (const rec of national.recs) {
         const nl = nationalLevel(rec, now);
-        if (nl.level !== rec.level) { Object.assign(rec, nl); natChanged = true; }
+        // 風的資料過期時等級可能沒變 (沒有 AQI 的站本來就是異常)，箭頭仍要拿掉
+        if (nl.level !== rec.level || rec.marker?.options.windTo !== windArrow(rec)) { Object.assign(rec, nl); natChanged = true; }
     }
     if (natChanged) drawNational();
     if (stations.size === 0) { updateFreshness(); return; }

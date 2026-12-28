@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TWIoT PM2.5 v3.7.0</title>
+    <title>TWIoT PM2.5 v3.8.0</title>
     <link rel="icon" href="data:," />
     <!-- 第三方套件鎖定版本並加 SRI；升級時需同步更新 integrity -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -38,6 +38,7 @@
                 <div class="legend-item"><span class="dot red"></span> 危害 (151+)</div>
                 <div class="legend-item"><span class="dot gray"></span> 異常／離線／過期</div>
                 <div class="legend-item"><span class="dot national"></span> 黑框大圓：環境部國家測站</div>
+                <div class="legend-item"><svg class="legend-arrow" viewBox="0 0 12 14" aria-hidden="true"><path d="M4.5 0v7H1l5 7 5-7H7.5V0z" fill="#111"/></svg> 風吹去的方向（北風朝下）</div>
                 <div class="legend-item legend-note">小點依 PM2.5（上列數字）；大圓依 AQI（50／100／150 分界）</div>
                 </div>
             </div>
@@ -132,4 +133,4 @@
     <script src="scripts.js"></script>
     <script src="rain.js"></script>
 </body>
-</html>
+</html>

@@ -1,4 +1,4 @@
-# TWIoT PM2.5 科技巡檢系統 (v3.7.0)
+# TWIoT PM2.5 科技巡檢系統 (v3.8.0)
 
 ## 📋 系統簡介
 
@@ -7,6 +7,8 @@
 在 **v3.5.0** 版本中，加入環境部國家測站圖層：微型感測器資料源停更時，地圖上仍有約 80 個國家測站的即時 PM2.5 可看。
 
 在 **v3.7.0** 版本中，雨量圖層加上兩種預報：測站位置的未來 1 小時雨量估計，以及所在鄉鎮 3 天的降雨機率。
+
+在 **v3.8.0** 版本中，國家測站加上風向箭頭、各項污染物數值與 24 小時趨勢圖。
 
 ---
 
@@ -42,6 +44,17 @@
 * 網站位址：https://githubde1017.github.io/git-air-quality-monitor/ 。部署在 GitHub Pages 時，網頁依網址（`<帳號>.github.io/<repo>/`）自動讀取同一個 repo 的 `moenv-data` 分支，改名或 fork 不需改程式；本機開啟時讀 `NATIONAL_REPO_DEFAULT`。
 * 國家測站使用獨立 pane（z-index 450）與 canvas，固定疊在微型感測器之上，點擊優先開出國家測站；每次同步重用既有 marker，開著的彈窗不會被關掉。
 * 注意：公開 repo 若 60 天沒有任何活動，GitHub 會自動停用排程 workflow，屆時到 Actions 頁面重新啟用。
+
+### 2b-2. 國家測站的風向、污染物與 24 小時趨勢（v3.8.0）
+
+* **彈窗數值**：PM2.5、PM10（μg/m³）、臭氧、NO₂、SO₂（ppb）、CO（ppm）、風向與風速（m/s），都來自原本就在抓的 `aqx_p_432`。缺值（API 回空字串或 `-`）寫「無資料」，**不會顯示成 0**。
+* **風向箭頭**：箭頭指向**風吹去的方向**（北風箭頭朝下）；彈窗文字寫的是風的來向（「北風」＝從北方吹來），0／360 度為北、90 度為東。0.2 m/s 以下視為靜風，風向沒有代表性，不畫箭頭；沒有風向或資料過期也不畫。
+  * 定義的依據：環境部的欄位說明只寫「風向（degrees）」，沒有寫是來向或去向。氣象署科普網頁寫「風向就是指風的來向」（https://edu.cwa.gov.tw/PopularScience/wt/wt_7.html ）；2026-12-28 21 時拿環境部測站和 12 公里內最近的氣象署測站比對，兩邊風速都在 1 m/s 以上的 38 組，34 組相差 45 度以內，沒有一組方向相反，所以判定環境部也是來向。靜風門檻取自環境部《高斯類擴散模式 AERMOD 技術文件》（2024-12-16）引用的氣象署顯示方式。
+  * 箭頭和圓點畫在同一張 canvas，不增加 DOM 元素，也不增加點擊範圍。
+* **24 小時趨勢**：彈窗內 AQI 與 PM2.5 兩張小圖，每小時一點，滑過或點圖可看該小時的數值。沒有資料的小時線會斷開，不補值；標題列會寫有幾小時有資料。點開國家測站時才下載趨勢檔。
+* **趨勢資料**：`tools/fetch-moenv-history.mjs` 整理成 `moenv-history.json`（84 站約 14 KB，壓縮後約 4 KB），和 `moenv-stations.json` 一起放在 `moenv-data` 分支的同一個 commit，repo 歷史不會變大。依序合併三個來源：上一版趨勢檔、環境部歷史資料集 `aqx_p_488`（每小時更新，用同一把 key）、這次的即時資料。電腦關機漏跑的小時，下一次執行會從歷史資料集補回；歷史資料集抓不到時，仍可每小時累積一筆。
+* 趨勢步驟失敗或逾時不影響即時資料，趨勢沿用上一版。網頁和資料檔更新時間不同步也沒關係：舊網頁會忽略新欄位，新網頁讀到舊資料檔時不顯示新欄位。
+* 在 main 以外的分支手動執行「環境部國家測站資料」，結果會發布到 `moenv-data-preview`，不影響網站。
 
 ### 2c. 雨量圖層（v3.6.0 累積雨量、v3.7.0 預報）
 
@@ -109,14 +122,15 @@
 * `solar-terms.js`: 二十四節氣天文演算法。
 * `tools/update-holidays.mjs`: 國定假日年度更新工具。
 * `tools/fetch-moenv.mjs`: 環境部國家測站資料抓取工具（GitHub Actions 每 20 分鐘執行）。
-* `.github/workflows/moenv-data.yml`: 每 20 分鐘抓國家測站資料並發布到 `moenv-data` 分支。
+* `tools/fetch-moenv-history.mjs`: 國家測站最近 24 小時 AQI 與 PM2.5 整理工具。
+* `.github/workflows/moenv-data.yml`: 每 20 分鐘抓國家測站資料與 24 小時趨勢，發布到 `moenv-data` 分支。
 * `tools/fetch-rain.mjs`: 氣象署雨量資料抓取工具。
 * `tools/fetch-rain-forecast.mjs`: 氣象署降雨預報抓取，並對應到測站。
 * `tools/lib/cwa.mjs`: 兩支氣象署工具共用的下載、重試與授權碼遮蔽。
 * `tools/demo-rain.mjs`: 雨量圖層一鍵 demo（測試資料，不需授權碼）。
 * `.github/workflows/rain-data.yml`: 抓雨量與預報並發布到 `rain-data` 分支。
 * `.github/workflows/ci.yml`: 每次 push／PR 跑功能測試；main 通過且 Pages 來源為 GitHub Actions 時部署網站。
-* `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。`tests/fixtures/cwa-O-A0002-001.json` 是雨量測試資料：前 3 站的座標與雨量取自氣象署網站 2026-12-25 的 XML 範例，其餘「測試」站為手寫；欄位名稱已與 2026-12-28 真實回應一致（6 小時欄位是 `Past6Hr`，大小寫與其他時段不同，程式取值不分大小寫）。`tests/fixtures/cwa-*-real-20261228.json.gz` 是 2026-12-28 19:16 取得的三份真實回應（雨量觀測、雷達估計、鄉鎮機率），用來驗證解析與對位。
+* `tests/`: 自動測試與效能量測腳本（Node 22 + 本機 Microsoft Edge 無頭模式，不需安裝套件）。`tests/fixtures/moenv-aqx_p_432.json` 是依公開文件手寫的國家測站範例回應，拿到真實回應後應替換（先刪除 `__extras`、`_links`，那裡可能帶 api_key）。`tests/fixtures/moenv-aqx_p_*-real-20261228.json.gz` 是 2026-12-28 21 時的即時與歷史真實回應（歷史只留用到的欄位）。`tests/fixtures/cwa-O-A0002-001.json` 是雨量測試資料：前 3 站的座標與雨量取自氣象署網站 2026-12-25 的 XML 範例，其餘「測試」站為手寫；欄位名稱已與 2026-12-28 真實回應一致（6 小時欄位是 `Past6Hr`，大小寫與其他時段不同，程式取值不分大小寫）。`tests/fixtures/cwa-*-real-20261228.json.gz` 是 2026-12-28 19:16 取得的三份真實回應（雨量觀測、雷達估計、鄉鎮機率），用來驗證解析與對位。
 * `02_data/`: 驗證紀錄、效能數據與截圖。
 
 ---
@@ -133,7 +147,8 @@
 
 ```
 node tests/run-tests.mjs                                   # 功能測試（假 API 資料、時鐘與時區模擬、節氣與假日比對官方表、國家測站與雨量的工具／workflow／圖層）
-node tests/run-tests.mjs --save-screenshots                # 同上，另把雨量版面截圖 (1280／375／320 px) 存到 02_data/
+node tests/run-tests.mjs --save-screenshots                # 同上，另把雨量與國家測站版面截圖 (1280／375／320 px) 存到 02_data/
+node tests/moenv-history-tool.mjs                          # 只測國家測站新欄位與 24 小時趨勢工具，不需要瀏覽器
 node tests/rain-tool.mjs                                   # 只測雨量抓取工具與 workflow，不需要瀏覽器
 node tests/rain-forecast-tool.mjs                          # 只測降雨預報工具（含真實回應的對位），不需要瀏覽器
 node tests/real-api.mjs [YYYYMMDD]                         # 真實 API 完整載入，截圖寫入 02_data/
@@ -142,7 +157,7 @@ node tests/record-api.mjs <資料夾>                          # 錄製真實 AP
 node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --delay 500 --label after   # 效能量測
 ```
 
-**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`rain-data`、`rain-data-preview`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs --save-screenshots`，雨量版面截圖存成該次執行的附件 `rain-screenshots`（保留 14 天）。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`rain.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 6 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
+**自動測試（CI）**：`.github/workflows/ci.yml` 在每次 push（`moenv-data`、`moenv-data-preview`、`rain-data`、`rain-data-preview`、`gh-pages` 除外）與 PR 時，於 GitHub 的 Windows 機器（內建 Edge）執行 `node tests/run-tests.mjs --save-screenshots`，雨量與國家測站版面截圖存成該次執行的附件 `rain-screenshots`（保留 14 天）。main 測試通過後，若 Pages 來源設為「GitHub Actions」（Settings → Pages → Source），才部署網站（只放 `index.html`、`scripts.js`、`rain.js`、`styles.css`、`holidays.js`、`solar-terms.js`）；來源仍是「從 main 分支部署」時部署步驟自動略過，網站照舊由 main 直接發布。切換到 GitHub Actions 後：到 Actions 頁手動 Run workflow 一次讓網站改由 CI 部署；之後 main 測試失敗時網站不會更新；網站上只剩上述 6 個檔案，`02_data/`、`tests/` 等原本可由網址開啟的檔案會失效。查不到 Pages 來源時 workflow 會標紅，不會靜默略過。
 
 ### 年度維護：國定假日（每年 6～7 月執行一次）
 
@@ -193,6 +208,10 @@ node tests/perf.mjs --root <網站資料夾> --api <錄製資料夾> --runs 3 --
   * 雨量圖層新增「未來 1 小時」雷達估計（地圖、排行、彈窗）與測站所在鄉鎮 3 天降雨機率（彈窗）；抓不到或過期時只影響預報，累積雨量照常。
   * 上線當天修正：手機上點排行時，彈窗上半部會超出地圖，且被倒數計時與圖例蓋住。
   * 未來 1 小時估計加註「小雨時可能不準，僅供參考」（側欄說明、測站彈窗、定位彈窗）。
+* **v3.8.0**（2026-12）:
+  * 國家測站彈窗加上 PM10、臭氧、NO₂、SO₂、CO、風向與風速；地圖畫風向箭頭。
+  * 國家測站彈窗加上 AQI 與 PM2.5 的 24 小時趨勢圖，漏跑的小時由環境部歷史資料集補回。
+  * 手機上開國家測站彈窗時，倒數計時、過期警示與圖例會先藏起來，不再蓋住內容。
 
 ---
 
