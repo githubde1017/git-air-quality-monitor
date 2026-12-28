@@ -20,7 +20,7 @@ jobs:
         working-directory: source-analysis
         run: |
           cp ../data/*.csv.gz data/raw/
-          time python batch_fetch.py 1500 新北市,臺中市,彰化縣,臺南市,屏東縣,南投縣,雲林縣,嘉義縣,嘉義市
+          time python batch_fetch.py 600 臺東縣,花蓮縣,連江縣,金門縣,澎湖縣
       - if: always()
         run: |
           git config user.name 'github-actions[bot]'
