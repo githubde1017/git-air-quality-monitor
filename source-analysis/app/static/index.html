@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>污染玫瑰圖（本機）</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { font-family: "Microsoft JhengHei", system-ui, sans-serif; color: #222; }
+  body { margin: 0; padding: 20px; max-width: 1200px; margin-inline: auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; line-height: 1.6; }
+  .warn { font-weight: bold; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0 16px; }
+  select { font: inherit; padding: 6px 8px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; background: #fff; color: #222; font: inherit; text-align: left; cursor: pointer; }
+  .card[aria-pressed="true"] { border: 2px solid #1b4f72; padding: 11px; }
+  .card h2 { font-size: 16px; margin: 0 0 6px; }
+  .card svg { display: block; margin: 0 auto 6px; }
+  .card div { font-size: 13px; line-height: 1.5; }
+  .muted { color: #666; }
+  table { border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  th, td { border-bottom: 1px solid #ddd; padding: 4px 10px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  tr.on td { color: #b33c00; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>國家測站污染玫瑰圖</h1>
+<p>扇形越長，表示吹這個方向來的風時，高濃度的小時比例越高。虛線圓是所有風向的平均，橘色是明顯高於平均的風向。</p>
+<p class="warn">方向提示，不是污染源判定。圖上沒有距離、排放量或因果關係。</p>
+<div class="bar">
+  <label>污染物 <select id="pollutant"></select></label>
+  <label>季節 <select id="season"></select></label>
+</div>
+<div id="grid" aria-live="polite">載入中…</div>
+<section id="detail"></section>
+<script src="/static/rose.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const add = (parent, tag, text, cls) => { const e = parent.appendChild(document.createElement(tag)); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`${u} 回應 ${r.status}`); return r.json(); };
+for (const [k, t] of Object.entries(Rose.POLLUTANTS)) $('pollutant').add(new Option(t, k));
+for (const [k, t] of Object.entries(Rose.SEASONS)) $('season').add(new Option(t, k));
+let docs = [], picked = null;
+
+function detail(st, rose) {
+  const box = $('detail');
+  add(box, 'h1', `${st.name}：${Rose.POLLUTANTS[rose.pollutant]}，${Rose.SEASONS[rose.season]}`).style.marginTop = '24px';
+  add(box, 'p', `高濃度門檻 ${rose.threshold} ${Rose.UNITS[rose.pollutant]}，資料 ${rose.period_start} 到 ${rose.period_end}`, 'muted');
+  const { flagged } = Rose.analyze(rose), table = add(box, 'table'), head = add(table, 'tr');
+  for (const t of ['風的來向', '小時數', '高濃度比例', '信賴區間']) add(head, 'th', t);
+  const pct = v => `${Math.round(v * 100)}%`;
+  for (const s of rose.sectors) {
+    const tr = add(table, 'tr', undefined, flagged.includes(s.sector) ? 'on' : '');
+    for (const t of [Rose.NAMES[s.sector], s.n, s.cpf === null ? '樣本不足' : pct(s.cpf), s.cpf === null ? '' : `${pct(s.ci_low)}–${pct(s.ci_high)}`]) add(tr, 'td', t);
+  }
+}
+
+function draw() {
+  const grid = $('grid'); grid.replaceChildren(); $('detail').replaceChildren();
+  for (const { st, doc } of docs) {
+    const rose = doc.roses.find(r => r.pollutant === $('pollutant').value && r.season === $('season').value);
+    if (!rose) continue;
+    const card = add(grid, 'button', undefined, 'card'); card.type = 'button';
+    add(card, 'h2', st.name); card.appendChild(Rose.svg(rose, 160)); add(card, 'div', Rose.text(rose));
+    add(card, 'div', `${rose.threshold} ${Rose.UNITS[rose.pollutant]} 以上算高`, 'muted');
+    const on = picked === st.station_id; card.setAttribute('aria-pressed', on);
+    if (on) detail(st, rose);
+    card.onclick = () => { picked = st.station_id; draw(); $('detail').scrollIntoView({ behavior: 'smooth' }); };
+  }
+  if (!grid.childElementCount) grid.textContent = '沒有符合的資料';
+}
+$('pollutant').onchange = $('season').onchange = draw;
+(async () => {
+  try {
+    const list = await get('/api/stations');
+    docs = await Promise.all(list.map(async st => ({ st, doc: await get(`/api/roses/${st.station_id}`) })));
+    draw();
+  } catch (e) { $('grid').textContent = `讀不到資料：${e.message}`; }
+})();
+</script>
+</body>
+</html>

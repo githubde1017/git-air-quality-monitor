@@ -6,7 +6,7 @@ name: 測試與部署
 
 on:
   push:
-    branches-ignore: [moenv-data, moenv-data-preview, rain-data, rain-data-preview, gh-pages]
+    branches-ignore: [moenv-data, moenv-data-preview, rain-data, rain-data-preview, rose-data, gh-pages]
   pull_request:
   workflow_dispatch:
 
@@ -43,6 +43,7 @@ jobs:
             02_data/screenshot_rain_*.png
             02_data/screenshot_national_1280.png
             02_data/screenshot_national_3*.png
+            02_data/screenshot_upwind_*.png
           if-no-files-found: warn
           retention-days: 14
 
@@ -88,7 +89,7 @@ jobs:
       - name: 只放網站需要的檔案
         run: |
           mkdir _site
-          cp index.html scripts.js rain.js styles.css holidays.js solar-terms.js _site/
+          cp index.html scripts.js rain.js rose.js upwind.js styles.css holidays.js solar-terms.js _site/
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5

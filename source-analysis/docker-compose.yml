@@ -1,0 +1,43 @@
+# 一鍵啟動：docker compose up -d --build --wait  →  http://localhost:8088
+# 沒有 API key 也能跑：第一次啟動會自動匯入 data/sample 的高雄市樣本。
+name: air-source
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: air
+      POSTGRES_DB: air
+      # 只在這組容器之間使用，沒有對外開 port；要改就在 .env 設 POSTGRES_PASSWORD
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-air-local-only}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 1g
+    healthcheck:
+      # 用 TCP 檢查：初始化階段的暫時伺服器只開 socket，不會被誤判為就緒
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "air", "-d", "air"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://air:${POSTGRES_PASSWORD:-air-local-only}@db:5432/air
+      MOENV_API_KEY: ${MOENV_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-8088}:8000"   # 只有這台電腦連得到
+    volumes:
+      - ./data:/srv/data
+      - ./out:/srv/out
+      - ../02_data:/srv/results
+      - ../rose.js:/srv/app/static/rose.js:ro   # 和公開網頁共用同一份玫瑰圖畫法
+    mem_limit: 1500m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+volumes:
+  pgdata:

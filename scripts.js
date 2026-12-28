@@ -438,6 +438,7 @@ function buildNationalPopup(rec) {
     const trendBox = add('nat-trend');
     renderTrend(trendBox, rec);
     // 內容先開出來，趨勢抓到後再補上；高度已預留，彈窗不會跳動
+    if (typeof Upwind === 'object') Upwind.decorate(box, trendBox, rec);   // 上風範圍與歷史玫瑰圖 (upwind.js)
     loadTrend().then(changed => { if (changed) renderTrend(trendBox, rec); });
     return box;
 }

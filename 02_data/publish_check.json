@@ -1,0 +1,99 @@
+{
+  "files": 13,
+  "max_bytes": 17324,
+  "limit_bytes": 30000,
+  "passed": true,
+  "detail": [
+    {
+      "file": "202.json",
+      "bytes": 17082,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "47.json",
+      "bytes": 17213,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "48.json",
+      "bytes": 17309,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "49.json",
+      "bytes": 17254,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "50.json",
+      "bytes": 16931,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "51.json",
+      "bytes": 17308,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "52.json",
+      "bytes": 17324,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "53.json",
+      "bytes": 17274,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "54.json",
+      "bytes": 17295,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "56.json",
+      "bytes": 17192,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "57.json",
+      "bytes": 17082,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "58.json",
+      "bytes": 17171,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    },
+    {
+      "file": "71.json",
+      "bytes": 17021,
+      "roses": 15,
+      "unexpected_chinese": [],
+      "control_numbers": []
+    }
+  ]
+}
