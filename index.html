@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TWIoT PM2.5 v3.10.0</title>
+    <title>TWIoT PM2.5 v3.17.0</title>
     <link rel="icon" href="data:," />
     <!-- 第三方套件鎖定版本並加 SRI；升級時需同步更新 integrity -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -114,6 +114,11 @@
         <div class="rain-rank-box rain-only">
             <div id="rain-rank-title" class="rain-rank-title"></div>
             <ol id="rain-rank" class="rain-rank"></ol>
+        </div>
+        <!-- 贊助：網址設定在 scripts.js 的 SUPPORT_URL，沒填就整塊不顯示 -->
+        <div id="support" class="support" hidden>
+            <a id="support-link" class="support-link" target="_blank" rel="noopener noreferrer">☕ 贊助作者</a>
+            <div class="support-note">全部功能都免費。贊助會開啟<span id="support-platform">收款平台</span>的付款頁，本站不經手卡號。這是給作者個人的贊助，不是公益捐款，不能抵稅。</div>
         </div>
     </div>
 

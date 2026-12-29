@@ -11,6 +11,9 @@ import { moenvHistoryChecks } from './moenv-history-tool.mjs';
 import { nationalPageChecks } from './national-page.mjs';
 import { upwindChecks } from './upwind-page.mjs';
 import { locateChecks } from './locate.mjs';
+import { windToolChecks } from './wind-tool.mjs';
+import { windPageChecks } from './wind-page.mjs';
+import { countyFrameChecks } from './county-frame.mjs';
 import { rainToolChecks } from './rain-tool.mjs';
 import { rainForecastChecks } from './rain-forecast-tool.mjs';
 import { rainPageChecks, rainLayoutChecks } from './rain-page.mjs';
@@ -74,11 +77,11 @@ await ensureCdnCache();
 const server = await startServer(ROOT);
 const browser = await launchBrowser();
 
-async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast, history, rose } = {}) {
+async function openPage(pages, { delay = 0, onRequest, closeModal = true, timezone, national, rain, rainForecast, history, rose, wind } = {}) {
     const page = await browser.newPage();
     if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
     await page.setViewport(1366, 768);
-    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast, history, rose));
+    await page.setRouter(makeRouter(pagedApi(pages, { delay, onRequest }), national, rain, rainForecast, history, rose, wind));
     await page.addInitScript(CLOCK_INIT);
     await page.goto(server.url);
     if (closeModal) await page.evaluate(`document.getElementById('auto-play-check').checked = false; closeStartModal(); true`);
@@ -92,8 +95,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.10.0', /<title>[^<]*v3\.10\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.10.0)', /^# .*v3\.10\.0/m.test(readme));
+        check('index.html 標題為 v3.17.0', /<title>[^<]*v3\.17\.0<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.17.0)', /^# .*v3\.17\.0/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -205,6 +208,16 @@ try {
         check('圖例改為「異常／離線／過期」', await page.evaluate(`document.getElementById('legend-body').textContent.includes('異常／離線／過期')`));
 
         await page.evaluate(`(() => { const s = document.getElementById('quality-select'); s.value = '異常'; s.dispatchEvent(new Event('change')); })()`);
+        const sup = await page.evaluate(`(() => {
+            const box = document.getElementById('support'), a = document.getElementById('support-link'), dash = document.getElementById('dashboard');
+            const set = SUPPORT_URL ? { hidden: box.hidden, href: a.href, blank: a.target, rel: a.rel } : null;
+            const list = document.getElementById('station-info-list').clientHeight;
+            const bad = ['', 'http://vocus.cc/pay/donate/@x', 'https://example.com/pay/donate/@x', 'javascript:alert(1)'].map(u => { showSupport(u); return box.hidden && !a.hasAttribute('href'); });
+            showSupport();
+            return { set, bad, list, last: dash.lastElementChild === box, wide: dash.scrollWidth <= dash.clientWidth };
+        })()`);
+        check('贊助：連結開新分頁到設定的網址，貼錯或沒填就不顯示', sup.bad.every(Boolean) && (!sup.set || (!sup.set.hidden && sup.set.href.startsWith('https://') && sup.set.blank === '_blank' && sup.set.rel.includes('noopener'))), JSON.stringify(sup));
+        check('贊助：在側欄最底部，桌機測站清單仍有 120px 以上', sup.last && sup.wide && sup.list >= 120, `清單 ${sup.list}px`);
         const f = await page.evaluate(`({ cards: document.querySelectorAll('#station-info-list .station-card').length, markers: markersLayer.getLayers().length })`);
         check('篩選「異常」：清單 3 筆、地圖 3 點', f.cards === 3 && f.markers === 3, JSON.stringify(f));
         const markerIds = await page.evaluate(`(() => { const ids = [...stations.values()].map(r => r.marker && L.stamp(r.marker)); const s = document.getElementById('quality-select'); s.value = '所有'; s.dispatchEvent(new Event('change')); const again = [...stations.values()].map(r => r.marker && L.stamp(r.marker)); return { same: ids.every((v, i) => !v || v === again[i]), total: markersLayer.getLayers().length }; })()`);
@@ -1000,11 +1013,14 @@ try {
     if (!process.env.AQ_ROOT) {
         await moenvHistoryChecks(check);
         await rainToolChecks(check);
+        await windToolChecks(check);
         await rainForecastChecks(check);
         const ctx = { ROOT, NOW, openPage, check, noErrors, waitDone: DONE, pages: MIXED };
         await nationalPageChecks(ctx);
         await upwindChecks(ctx);
+        await windPageChecks(ctx);
         await locateChecks(ctx);
+        await countyFrameChecks(ctx);
         await rainPageChecks(ctx);
         const saveScreenshot = process.argv.includes('--save-screenshots')
             ? async (page, name) => writeFile(path.join(ROOT, '02_data', `screenshot_${name}.png`), await page.screenshot()) : null;

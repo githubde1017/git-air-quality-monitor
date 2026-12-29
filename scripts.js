@@ -21,6 +21,33 @@ const TW_TIME_FMT = new Intl.DateTimeFormat('zh-TW', {
     hour: '2-digit', minute: '2-digit', hour12: false
 });
 
+// --- 贊助連結 ---
+// 只開新分頁到收款平台，付款全在平台完成，本站不碰卡號，也不記錄誰按過。
+// 把平台給的贊助網址貼在下一行的引號裡。留空就整塊不顯示。
+const SUPPORT_URL = 'https://vocus.cc/pay/donate/@victoryourself?donateSourceType=exclusiveLink';
+
+// 只接受這些平台的贊助網址，貼錯就當作沒填，不會把人帶到別的地方。換平台時在這裡加一行
+const SUPPORT_PLATFORMS = {
+    'vocus.cc': { name: '方格子', path: /^\/pay\/donate\/@[A-Za-z0-9._-]+$/ },
+    'p.ecpay.com.tw': { name: '綠界', path: /^\/[A-Za-z0-9]+$/ },
+    'portaly.cc': { name: 'Portaly', path: /^\/[A-Za-z0-9._-]+\/support$/ }
+};
+function showSupport(text = SUPPORT_URL) {
+    let link = '', site = null;
+    try {
+        const url = new URL(text.trim());
+        site = Object.hasOwn(SUPPORT_PLATFORMS, url.host) ? SUPPORT_PLATFORMS[url.host] : null;
+        if (site && url.protocol === 'https:' && !url.username && site.path.test(url.pathname)) link = url.origin + url.pathname + url.search;
+    } catch { /* 沒填或不是網址 */ }
+    const a = document.getElementById('support-link');
+    if (link) {
+        a.href = link;
+        document.getElementById('support-platform').textContent = site.name;
+    } else a.removeAttribute('href');
+    document.getElementById('support').hidden = !link;
+}
+showSupport();
+
 // --- 1. 地圖初始化 (立即執行) ---
 // 上萬個點改用 Canvas 繪製 (preferCanvas + 共用 renderer)，避免上萬個 SVG 節點
 const canvasRenderer = L.canvas({ padding: 0.5 });
@@ -585,6 +612,9 @@ function nationalPopupSize() {
     return { minWidth: Math.min(250, maxWidth), maxWidth, maxHeight: Math.max(180, y - (compact ? 46 : 60)), autoPanPaddingTopLeft: roomy ? [5, 65] : [5, 5] };
 }
 
+// 輪播飛行途中拖曳地圖，Leaflet 會停在非整數縮放層級且不重畫 canvas，圓點和底圖錯開：拖曳結束時補到整數層級
+map.on('dragend', () => { const z = map.getZoom(); if (!Number.isInteger(z)) map.setZoom(Math.round(z), { animate: false }); });
+
 // 小地圖上，倒數計時、過期警示與圖例會蓋住彈窗：國家測站彈窗開著時先藏起來 (雨量彈窗由 rain.js 處理)
 map.on('popupopen popupclose', e => {
     const { x, y } = map.getSize();
@@ -688,6 +718,33 @@ function readItem(item, now) {
 
 // 運鏡範圍只採台灣及離島附近的點；資料源少數座標錯誤 (如 [0,0]) 仍照畫，但不拉著運鏡縮到全世界
 const TW_AREA = { minLat: 20, maxLat: 27, minLng: 116, maxLng: 123 };
+
+// 各縣市的範圍 [南, 西, 北, 東]：內政部縣市界的外框，向外取到小數兩位 (約 1 公里)。
+// 選縣市時只用落在該縣市範圍內的點運鏡：資料源有些感測器的縣市或座標標錯
+// (2026-12-29 實例：20 個標「臺北市」的感測器座標在屏東測站，一選臺北市就縮到全島)。
+// 標錯的可能是一整批，用「離群」判斷不可靠，所以改用固定範圍。
+// 不含離本島或主島很遠、會把畫面拉開的小島：高雄市的東沙島與南沙太平島、基隆市的彭佳嶼；這些站仍照畫。
+const COUNTY_AREA = new Map([
+    ['臺北市', [24.96, 121.45, 25.22, 121.67]], ['新北市', [24.67, 121.28, 25.31, 122.01]], ['基隆市', [25.05, 121.62, 25.20, 121.81]],
+    ['桃園市', [24.58, 120.98, 25.13, 121.48]], ['新竹市', [24.71, 120.87, 24.86, 121.04]], ['新竹縣', [24.42, 120.92, 24.95, 121.42]],
+    ['苗栗縣', [24.28, 120.62, 24.75, 121.27]], ['臺中市', [23.99, 120.45, 24.45, 121.46]], ['彰化縣', [23.78, 120.22, 24.21, 120.69]],
+    ['南投縣', [23.43, 120.61, 24.25, 121.35]], ['雲林縣', [23.43, 119.99, 23.87, 120.74]], ['嘉義市', [23.43, 120.38, 23.52, 120.51]],
+    ['嘉義縣', [23.21, 120.11, 23.64, 120.96]], ['臺南市', [22.88, 120.02, 23.42, 120.66]], ['高雄市', [22.46, 120.17, 23.48, 121.05]],
+    ['屏東縣', [21.89, 120.35, 22.89, 120.91]], ['宜蘭縣', [24.30, 121.31, 24.99, 121.97]], ['花蓮縣', [23.09, 120.98, 24.38, 121.78]],
+    ['臺東縣', [21.94, 120.73, 23.45, 121.62]], ['澎湖縣', [23.18, 119.31, 23.78, 119.70]], ['金門縣', [24.37, 118.15, 25.00, 119.48]],
+    ['連江縣', [25.94, 119.90, 26.39, 120.52]]
+]);
+const countyArea = name => COUNTY_AREA.get(String(name).replace(/台/g, '臺')) ?? null;
+const inCountyArea = ([s, w, n, e], lat, lng) => lat >= s && lat <= n && lng >= w && lng <= e;
+
+// 選縣市後運鏡要涵蓋的點 (空品與雨量共用)：範圍內的測站；一站都沒有時看整個縣市。
+// 查不到範圍的名稱 (「所有」、資料源的怪字串) 回傳 null，由呼叫端照原本方式處理
+function countyFrame(name, points) {
+    const area = countyArea(name);
+    if (!area) return null;
+    const inside = points.filter(([lat, lng]) => inCountyArea(area, lat, lng));
+    return inside.length > 0 ? inside : [[area[0], area[1]], [area[2], area[3]]];
+}
 
 function ingestPage(items, gen) {
     const now = Date.now();
@@ -799,6 +856,8 @@ function buildNearbyPopup(lat, lng) {
 
 function buildPopup(rec) {
     const lines = [`數值: ${displayValue(rec)}`, `等級: ${rec.level}`, `觀測: ${formatTW(rec.time)}`];
+    const area = countyArea(rec.city);
+    if (area && !inCountyArea(area, rec.lat, rec.lng)) lines.push(`※ 資料源標示為${rec.city}，但座標不在${rec.city}，位置或縣市可能有誤`);
     const near = nearestNational(rec.lat, rec.lng, true);
     if (near && near.dist <= 10000) {
         lines.push(`對照國家測站: ${near.rec.name}（${formatKm(near.dist)}）PM2.5 ${displayValue(near.rec)}`);
@@ -889,11 +948,11 @@ function applyFilters(flyTo = true) {
         if (rec.onMap) (rec.inArea ? points : outside).push([rec.lat, rec.lng]);
     }
     rebuildList();
-    if (points.length === 0) points.push(...outside);
+    const frame = countyFrame(selectedCity, points) ?? (points.length > 0 ? points : outside);
 
     // 視角運鏡
-    if (flyTo && points.length > 0) {
-        map.flyToBounds(points, { padding: [50, 50], maxZoom: 14, duration: 1.5 });
+    if (flyTo && frame.length > 0) {
+        map.flyToBounds(frame, { padding: [50, 50], maxZoom: 14, duration: 1.5 });
     }
 }
 
