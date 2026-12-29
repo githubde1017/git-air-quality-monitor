@@ -9,14 +9,15 @@ const KM_LAT = 1 / 110.57, wait = ms => new Promise(r => setTimeout(r, ms));
 const DISCLAIMER = '方向提示，不是污染源判定';
 const json = v => ({ body: JSON.stringify(v), headers: { 'Content-Type': 'application/json' } });
 
-// 固定的玫瑰圖：西北 (14) 明顯偏多，南 (8) 樣本不足
+// 固定的玫瑰圖：西北 (14) 明顯偏多，南 (8) 樣本不足；排除三段期間又搬過家，是說明文字最長的情況
 export function fakeRoseFile(id) {
     const rose = (pollutant, season) => ({
-        pollutant, season, period_start: pollutant === 'so2' ? '2025-04-01' : '2023-12-01', period_end: '2026-11-30', threshold: 25,
+        pollutant, season, n_excluded: 2744, period_start: pollutant === 'so2' ? '2025-04-01' : '2023-12-01', period_end: '2026-11-30', threshold: 25,
         sectors: Array.from({ length: 16 }, (_, sector) => sector === 8 ? { sector, n: 12, cpf: null, ci_low: null, ci_high: null }
             : sector === 14 ? { sector, n: 900, cpf: 0.6, ci_low: 0.52, ci_high: 0.68 } : { sector, n: 1000, cpf: 0.2, ci_low: 0.14, ci_high: 0.26 })
     });
-    return { schema_version: 1, station_id: `moenv:${id}`, period_start: '2023-12-01', period_end: '2026-11-30', source: 'test', disclaimer: DISCLAIMER,
+    return { schema_version: 1, station_id: `moenv:${id}`, period_start: '2023-12-01', period_end: '2026-11-30', source: 'test', disclaimer: DISCLAIMER, site_since: '2023-12-04',
+        excluded: [{ start: '2023-12-01', end: '2024-02-26' }, { start: '2024-07-07', end: '2025-01-14' }, { start: '2026-10-18', end: null }],
         roses: ['pm25', 'so2', 'no2'].flatMap(p => ['all', 'spring', 'summer', 'autumn', 'winter'].map(s => rose(p, s))) };
 }
 
@@ -29,6 +30,17 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
     const f = fakeRoseFile('1').roses[0], a = Rose.analyze(f);
     ck('玫瑰圖：整體比例依小時數加權，只有信賴區間下限高於整體的風向算明顯', Math.abs(a.base - (900 * 0.6 + 14000 * 0.2) / 14900) < 1e-9 && JSON.stringify(a.flagged) === '[14]' && Rose.text(f) === '高濃度較常伴隨西北風', JSON.stringify(a));
     ck('玫瑰圖：全部樣本不足、或沒有明顯風向時照實說', Rose.text({ ...f, sectors: f.sectors.map(s => ({ ...s, cpf: null })) }) === '樣本不足' && Rose.text({ ...f, sectors: f.sectors.map(s => ({ ...s, cpf: 0.2, ci_low: 0.1 })) }) === '高濃度沒有明顯偏向哪個風向');
+
+    const doc0 = fakeRoseFile('1'), r0 = s => doc0.roses.find(r => r.pollutant === 'pm25' && r.season === s), plain = { ...f, n_excluded: 0 };
+    const basis = [
+        [r0('all'), doc0, '已排除風向異常的 2,744 小時：2023/12–2024/02、2024/07–2025/01、2026/10 起；位置改變過，只用 2023/12 起的資料'],
+        [r0('spring'), { ...doc0, site_since: null }, '已排除風向異常的 2,744 小時：2026/10 起'],
+        [r0('summer'), { excluded: [{ start: '2025-06-04', end: '2025-06-17' }, { start: '2025-09-10', end: '2025-10-21' }], site_since: null }, '已排除風向異常的 2,744 小時：2025/06'],
+        [r0('winter'), { excluded: [{ start: '2025-11-20', end: '2026-01-05' }, { start: '2026-03-01', end: '2026-11-30' }], site_since: null }, '已排除風向異常的 2,744 小時：2025/11–2026/01'],
+        [plain, { excluded: [{ start: '2025-06-04', end: '2025-06-17' }], site_since: null }, ''],
+        [{ ...f, n_excluded: undefined }, {}, '']
+    ].map(([r, d, want]) => [Rose.basis(r, d), want]);
+    ck('玫瑰圖：寫出這一季排除的時數與期間、測站搬遷；沒有排除或舊格式的檔案不寫', basis.every(([g, w]) => g === w), JSON.stringify(basis.filter(([g, w]) => g !== w)));
 
     const T = d => Date.parse(`${d}+08:00`);
     ck('玫瑰圖：季節依台灣時間的月份，月底半夜不會算錯', ['2026-02-28T23:59', '2026-03-01T00:00', '2026-05-31T23:59', '2026-06-01T00:00', '2026-09-01T00:00', '2026-11-30T23:59', '2026-12-01T00:00', '2027-01-15T12:00'].map(d => Rose.seasonOf(T(d))).join() === 'winter,spring,spring,summer,autumn,autumn,winter,winter');
@@ -99,7 +111,7 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
         const read = () => ({ text: document.querySelector('.nat-rose').innerText, wedges: document.querySelectorAll('.nat-rose path').length, on: [...document.querySelectorAll('.nat-rose path.on')].map(p => +p.dataset.sector), trend: getComputedStyle(document.querySelector('.nat-trend')).display });
         const a = { ...read(), season: document.querySelectorAll('.nat-rose select')[1].value }, s = q('select'); s.value = 'so2'; s.onchange(); const b = read(); document.querySelectorAll('.nat-tabs button')[0].click(); const c = getComputedStyle(document.querySelector('.nat-rose')).display + '/' + getComputedStyle(document.querySelector('.nat-trend')).display; return { a, b, c }; })()`);
     ck('歷史風向預設看當季', rs.a.season === 'winter', rs.a.season);
-    ck('歷史風向：畫出 15 個有樣本的風向，標出西北，有期間、門檻與免責文字', rs.a.wedges === 15 && JSON.stringify(rs.a.on) === '[14]' && rs.a.trend === 'none' && ['高濃度較常伴隨西北風', '2023/12–2026/11', '25 μg/m³ 以上算高', DISCLAIMER].every(t => rs.a.text.includes(t)), JSON.stringify(rs));
+    ck('歷史風向：畫出 15 個有樣本的風向，標出西北，有期間、門檻與免責文字', rs.a.wedges === 15 && JSON.stringify(rs.a.on) === '[14]' && rs.a.trend === 'none' && ['高濃度較常伴隨西北風', '2023/12–2026/11 共 14,912 小時', '25 μg/m³ 以上算高', '已排除風向異常的 2,744 小時', DISCLAIMER].every(t => rs.a.text.includes(t)), JSON.stringify(rs));
     ck('換污染物時期間與單位跟著換；切回趨勢分頁正常', rs.b.text.includes('2025/04–2026/11') && rs.b.text.includes('ppb') && rs.c === 'none/block', JSON.stringify(rs));
 
     // ---- 版面 ----
@@ -133,6 +145,14 @@ export async function upwindChecks({ ROOT, NOW, openPage, check, noErrors, waitD
     ck('資料過期後扇形自動收掉', stale);
     noErrors(page, '上風範圍與玫瑰圖');
     await page.close();
+
+    // 上線後短時間內，新的 upwind.js 可能配到瀏覽器快取的舊 rose.js（沒有 basis），或舊格式的玫瑰圖檔
+    const p5 = await openPage(pages, { national: nationalApi(doc), rose: u => (u.pathname.endsWith('/1.json') ? json((({ site_since, excluded, ...d }) => ({ ...d, roses: d.roses.map(({ n_excluded, ...r }) => r) }))(fakeRoseFile('1'))) : rose(u)) });
+    await p5.waitFor(waitDone);
+    const mixed = await p5.evaluate(`(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), show = async () => { map.closePopup(); nationalMarkers.get('moenv-1').openPopup(); await w(700); document.querySelectorAll('.nat-tabs button')[1].click(); await w(400); return document.querySelector('.nat-rose').innerText; }; const a = await show(); delete Rose.basis; const b = await show(); return { a, b }; })()`);
+    ck('舊格式的玫瑰圖檔、或快取到舊的 rose.js：歷史風向分頁照常顯示', [mixed.a, mixed.b].every(t => t.includes('高濃度較常伴隨西北風') && t.includes('共 14,912 小時') && !t.includes('已排除')), JSON.stringify(mixed));
+    noErrors(p5, '新舊檔案混用');
+    await p5.close();
 
     // 真實訪客的第一次點開：目錄晚一點才到，彈窗長高後仍不能被倒數計時蓋住
     for (const delay of [60, 150, 500]) {

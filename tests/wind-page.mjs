@@ -72,7 +72,7 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
         ['古亭：自己弱風也照樣由鄰站推估', { ws: 0.8, wd: 100, id: 'moenv-14' }, around([350, 10]), { dir: 0, estimated: true, local: '從 2026 年起逐漸偏離附近測站' }],
         ['古亭：鄰站不一致，不推估，也不退回自己的風', { ...own, id: 'moenv-14' }, around([0, 180]), null, 0, '從 2026 年起逐漸偏離附近測站，附近測站風向不一致'],
         ['古亭：鄰站不足，不推估，也不退回自己的風', { ...own, id: 'moenv-14' }, around([0]), null, 0, '從 2026 年起逐漸偏離附近測站，附近測站資料不足'],
-        ['鹿谷：只隱藏歷史風向圖，上風範圍仍照自己的風', { ws: 2, wd: 90, id: 'moenv-203' }, [['山', 0, 3, 1000, 2, 80], ['山', 90, 4, 1100, 2, 100]], { dir: 90, estimated: false, local: false, n: 2 }],
+        ['鹿谷：上風範圍照自己的風', { ws: 2, wd: 90, id: 'moenv-203' }, [['山', 0, 3, 1000, 2, 80], ['山', 90, 4, 1100, 2, 100]], { dir: 90, estimated: false, local: false, n: 2 }],
         ['鹿谷：自己弱風時不畫，不拿鄰站取代', { ws: 0.5, wd: 90, id: 'moenv-203' }, [['山', 0, 3, 1000, 2, 80], ['山', 90, 4, 1100, 2, 100]], null, 0, '風太弱'],
         ['隔壁的測站 (永和、板橋) 不受影響，照自己的風', { ...own, id: 'moenv-70' }, around([350, 10]), { dir: 0, estimated: false, local: false, n: 2 }],
         ['同縣市的其他測站 (前鎮) 不受影響，照自己的風', { ...own, id: 'moenv-57' }, around([350, 10]), { dir: 0, estimated: false, local: false, n: 2 }],
@@ -111,7 +111,7 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
         check(`${name}：上風範圍照鄰站推估並寫出自己的原因，不顯示歷史風向分頁，彈窗仍顯示實測的風`, o.wedge === 1 && n === 0 && ['北風（2°）', `本站的風${why}，改由附近 3 個氣象署測站推估`, DISCLAIMER].every(t => o.chip.includes(t)) && o.popup.includes('推估的上風範圍') && wd.split('|').some(t => o.popup.includes(t)), JSON.stringify([o, n]));
     }
     const lugu = await open(page, 203), tabs5 = await page.evaluate(`document.querySelectorAll('.nat-tabs').length`);
-    check('鹿谷：不顯示歷史風向分頁並寫明原因，上風範圍照自己的風、不寫受周圍環境影響', lugu.wedge === 1 && tabs5 === 0 && lugu.chip.includes('東風') && lugu.chip.includes('風：本站 16:00') && lugu.popup.includes('看上風範圍') && lugu.popup.includes('歷史風向圖暫不顯示：混到搬來鹿谷之前的資料') && !/影響|推估|偏離/.test(lugu.popup + lugu.chip), JSON.stringify([lugu, tabs5]));
+    check('鹿谷：重算後恢復歷史風向分頁，上風範圍照自己的風', lugu.wedge === 1 && tabs5 === 1 && lugu.chip.includes('東風') && lugu.chip.includes('風：本站 16:00') && lugu.popup.includes('看上風範圍') && !/暫不顯示|影響|推估|偏離/.test(lugu.popup + lugu.chip), JSON.stringify([lugu, tabs5]));
     check('箭頭不擋點擊；10 分鐘內只下載一次', reqs.length === 1 && await page.evaluate(`[...document.querySelectorAll('.leaflet-upwind-pane, .upwind-arrow')].every(e => getComputedStyle(e).pointerEvents === 'none')`), String(reqs.length));
     await open(page, 1);
     check('按 × 後箭頭一起收掉', await page.evaluate(`(() => { document.querySelector('.upwind-close').click(); return document.querySelectorAll('.upwind-arrow').length === 0; })()`));
