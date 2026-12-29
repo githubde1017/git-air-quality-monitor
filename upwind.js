@@ -1,4 +1,4 @@
-// --- 上風範圍與歷史污染玫瑰圖 (v3.17.0) ---
+// --- 上風範圍與歷史污染玫瑰圖 (v3.18.0) ---
 // 點國家測站時，用最近一小時的風往來向畫扇形，標出範圍內也偏高的微型感測器。這是方向提示，不是污染源判定。
 // 方向以測站自己的風為準；附近的氣象署測站用來檢查這個方向可不可靠。測站沒有風的資料，或風受周圍影響 (LOCAL_WIND) 時，才由附近測站推估。
 // 沿用 scripts.js 的 map、national、stations、windText、isStale、nationalRepo、fetchPage；畫法在 rose.js。
@@ -22,8 +22,6 @@ const Upwind = (() => {
     // 14 古亭不是環境的問題：2026 年才逐步偏離鄰站 (相近的時數 99% → 35%)。等 2026-12 以後的歷史資料確認恢復，就把它從這裡拿掉
     // 這幾站的上風範圍由附近測站推估，歷史風向圖也不顯示 (圖是用它們自己的風算的，方向會錯)
     const LOCAL_WIND = new Map([['68', '受街道影響'], ['140', '受街道影響'], ['5', '受周圍環境影響'], ['50', '受周圍環境影響'], ['71', '受周圍環境影響'], ['311', '受周圍環境影響'], ['14', '從 2026 年起逐漸偏離附近測站']]);
-    // 只隱藏歷史風向圖、上風範圍照常用自己的風，值是彈窗寫的原因。203 鹿谷是移動測站，2025-05-01 才從臺南麻豆搬來，編號沒變，圖有 77% 的時數是麻豆的。只用搬遷後的資料重算後就拿掉
-    const NO_ROSE = new Map([['203', '歷史風向圖暫不顯示：混到搬來鹿谷之前的資料']]);
     const siteNo = rec => rec.id.replace(/^moenv-/, ''), localWhy = rec => LOCAL_WIND.get(siteNo(rec));
     const WIND_GAP_MS = 60 * 60 * 1000;   // 兩邊的觀測時間最多差多少才比對
     const WIND_URL = window.CWA_WIND_URL || `https://raw.githubusercontent.com/${nationalRepo()}/rain-data/cwa-wind.json`;
@@ -297,10 +295,12 @@ const Upwind = (() => {
             picker('污染物', Object.entries(Rose.POLLUTANTS).filter(([p]) => doc.roses.some(r => r.pollutant === p)), rose.pollutant, v => redo({ pollutant: v })),
             picker('季節', Object.entries(Rose.SEASONS).filter(([s]) => has(rose.pollutant, s)), rose.season, v => redo({ season: v })));
         const ym = d => d.slice(0, 7).replace('-', '/'), years = `${ym(rose.period_start)}–${ym(rose.period_end)}`;
+        const hours = rose.sectors.reduce((a, s) => a + s.n, 0).toLocaleString('en-US');
         side.append(row, node('div', 'rose-main', Rose.text(rose)),
-            node('div', 'rose-sub', `${years}，${rose.threshold} ${Rose.UNITS[rose.pollutant]} 以上算高`),
+            node('div', 'rose-sub', `${years} 共 ${hours} 小時，${rose.threshold} ${Rose.UNITS[rose.pollutant]} 以上算高`),
             node('strong', 'rose-sub', Rose.DISCLAIMER));
-        box.replaceChildren(Rose.svg(rose, 92), side);
+        const basis = Rose.basis?.(rose, doc);   // 剛上線時瀏覽器可能還留著舊的 rose.js，那時少這一行就好，不要整個分頁壞掉
+        box.replaceChildren(Rose.svg(rose, 92), side, ...(basis ? [node('div', 'rose-sub rose-basis', basis)] : []));
     }
 
     const buttonText = w => `${w.unsure ? '上風範圍不確定' : w.estimated ? '推估的上風範圍' : '看上風範圍'}（${Rose.DISCLAIMER}）`;
@@ -322,7 +322,6 @@ const Upwind = (() => {
         box.insertBefore(line, trendBox);
         const id = siteNo(rec);
         if (localWhy(rec)) return;
-        if (NO_ROSE.has(id)) { box.insertBefore(node('div', 'nat-line', NO_ROSE.get(id)), trendBox); return; }
         if (roses.ids) { if (roses.ids.has(id)) addTabs(box, trendBox, id); return; }
         // 目錄晚一步到：請彈窗重建一次 (update 會重新呼叫 buildNationalPopup，這時目錄已在，直接走上一行，不會再重建)
         roseIndex().then(() => { if (roses.ids?.has(id)) nationalMarkers.get(rec.id)?.getPopup()?.update(); });

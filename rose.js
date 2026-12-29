@@ -27,6 +27,26 @@ const Rose = (() => {
         return `高濃度較常伴隨${names.slice(0, 3).join('、')}風${names.length > 3 ? `等 ${names.length} 個風向` : ''}`;
     }
 
+    // 這張圖沒有採用哪些資料：風向異常的期間、測站搬到現在位置之前的。都沒有（或檔案是舊格式）就回空字串
+    const MONTHS = { spring: [3, 4, 5], summer: [6, 7, 8], autumn: [9, 10, 11], winter: [12, 1, 2] };
+    const ym = d => d.slice(0, 7).replace('-', '/');
+    function touches(period, season) {
+        if (season === 'all' || period.end === null) return true;
+        const at = d => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1;
+        for (let m = at(period.start); m <= at(period.end); m++) if (MONTHS[season].includes(m % 12 + 1)) return true;
+        return false;
+    }
+    function basis(rose, doc) {
+        const out = [];
+        if (rose.n_excluded > 0) {
+            // 只列和這一季有重疊的期間
+            const spans = (doc.excluded ?? []).filter(p => touches(p, rose.season)).map(p => (p.end === null ? `${ym(p.start)} 起` : ym(p.start) === ym(p.end) ? ym(p.start) : `${ym(p.start)}–${ym(p.end)}`));
+            out.push(`已排除風向異常的 ${rose.n_excluded.toLocaleString('en-US')} 小時${spans.length ? `：${spans.join('、')}` : ''}`);
+        }
+        if (doc.site_since) out.push(`位置改變過，只用 ${ym(doc.site_since)} 起的資料`);
+        return out.join('；');
+    }
+
     const el = (tag, attrs, body) => {
         const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
         for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -57,6 +77,6 @@ const Rose = (() => {
         return root;
     }
 
-    return { NAMES, POLLUTANTS, UNITS, SEASONS, DISCLAIMER, seasonOf, analyze, text, svg };
+    return { NAMES, POLLUTANTS, UNITS, SEASONS, DISCLAIMER, seasonOf, analyze, text, basis, svg };
 })();
 if (typeof module === 'object') module.exports = Rose;   // 給 Node 測試用
