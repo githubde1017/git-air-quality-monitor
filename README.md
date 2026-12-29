@@ -238,7 +238,10 @@ docker compose exec app python -m app.cli fetch --county 高雄市 --start 2026-
 docker compose exec app python -m app.cli all      # 匯入、計算、輸出到 out/roses
 ```
 
-* 發布玫瑰圖到網站（在專案根目錄）：先執行 `node tools/publish-roses.mjs` 只檢查；確定後加 `--push`，只覆蓋 `rose-data` 分支。多出未核准的欄位會被擋下。
+* **排除風向異常的期間**：清單在 `source-analysis/data/wind_exclusions.csv`，一列一段（測站編號、站名、起、訖、把握、理由），起訖那兩個小時都排除；訖留空表示還沒恢復，新的月檔進來也會繼續排除。改完在 `source-analysis` 執行 `docker compose exec app python -m app.cli analyze`，再執行 `export`。清單寫錯會整個停下，不會略過。
+* **測站搬家**：同一編號的座標一次改變超過 100 公尺，就只用現在位置的資料（`app/config.py` 的 `MIN_MOVE_KM`）。移動測站常共用編號，混在一起方向會錯。
+* **比較排除前後**：`python -m app.cli analyze --no-screen` 再 `export`，會輸出到 `out/roses-raw`（發布工具不讀這裡）；`node tools/compare-roses.mjs --old source-analysis/out/roses-raw --new source-analysis/out/roses --out 對照表.csv` 列出時數和結論的差別。
+* 發布玫瑰圖到網站（在專案根目錄）：先執行 `node tools/publish-roses.mjs` 只檢查；確定後加 `--push`，覆蓋 `rose-data` 分支，原本的版本存到 `rose-data-prev`。多出未核准的欄位會被擋下。
 
 ### 年度維護：國定假日（每年 6～7 月執行一次）
 

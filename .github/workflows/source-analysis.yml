@@ -5,7 +5,7 @@ name: 污染源分析測試
 on:
   push:
     branches-ignore: [moenv-data, moenv-data-preview, rain-data, rain-data-preview, rose-data, gh-pages]
-    paths: ['source-analysis/**', 'rose.js', 'tools/smoke-source.mjs', 'tools/publish-roses.mjs', 'run-all-tests.ps1', '.github/workflows/source-analysis.yml']
+    paths: ['source-analysis/**', 'rose.js', 'tools/smoke-source.mjs', 'tools/publish-roses.mjs', 'tools/compare-roses.mjs', 'run-all-tests.ps1', '.github/workflows/source-analysis.yml']
   workflow_dispatch:
 
 permissions:

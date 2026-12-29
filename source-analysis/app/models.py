@@ -25,6 +25,7 @@ class RoseSector(Strict):
 class Rose(Strict):
     pollutant: Pollutant
     season: Season
+    n_excluded: int = Field(ge=0)              # 因風向異常沒採用的小時；採用的小時是各風向 n 的總和
     period_start: date                         # 這張圖實際用到的資料；各污染物開始有值的時間不同
     period_end: date
     threshold: float = Field(ge=0)
@@ -37,6 +38,17 @@ class Rose(Strict):
         return self
 
 
+class ExcludedPeriod(Strict):
+    start: date
+    end: date | None                           # null：還沒恢復
+
+    @model_validator(mode="after")
+    def _forward(self) -> "ExcludedPeriod":
+        if self.end is not None and self.end < self.start:
+            raise ValueError("end 不可早於 start")
+        return self
+
+
 class StationRoseFile(Strict):
     schema_version: Literal[1]
     station_id: str = Field(pattern=r"^moenv:\d+$")
@@ -44,6 +56,8 @@ class StationRoseFile(Strict):
     period_end: date
     source: str
     disclaimer: Literal["方向提示，不是污染源判定"]
+    site_since: date | None                    # 搬到現在位置的日期；沒搬過是 null
+    excluded: list[ExcludedPeriod]             # 風向異常、沒有採用的期間
     roses: list[Rose]
 
 

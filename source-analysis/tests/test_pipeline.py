@@ -72,9 +72,9 @@ async def test_published_files(conn, sample, results, tmp_path) -> None:
 
 
 def test_extra_field_is_rejected() -> None:
-    base = {"schema_version": 1, "station_id": "moenv:1", "period_start": "2026-01-01", "period_end": "2026-01-02", "source": "x", "disclaimer": DISCLAIMER, "roses": []}
+    base = {"schema_version": 1, "station_id": "moenv:1", "period_start": "2026-01-01", "period_end": "2026-01-02", "source": "x", "disclaimer": DISCLAIMER, "site_since": None, "excluded": [], "roses": []}
     StationRoseFile.model_validate(base)
-    for bad in ({"factory": "某工廠"}, {"disclaimer": "已確認污染源"}, {"station_id": "E5600841"}):
+    for bad in ({"factory": "某工廠"}, {"disclaimer": "已確認污染源"}, {"station_id": "E5600841"}, {"excluded": [{"start": "2026-01-02", "end": "2026-01-01"}]}, {"excluded": [{"start": "2026-01-02", "end": None, "reason": "x"}]}):
         with pytest.raises(ValidationError):
             StationRoseFile.model_validate({**base, **bad})
 

@@ -98,13 +98,16 @@ def parse(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, Report]:
     no_geo = set(df["station_id"]) - set(stations["station_id"])
     if no_geo:
         raise IngestError(f"{path.name} 有測站沒有座標：{', '.join(sorted(no_geo))}")
-    hourly = df[["station_id", "ts", *vals]].reset_index(drop=True)
+    here = df["lon"].between(117, 123) & df["lat"].between(20, 27)
+    df[["lon", "lat"]] = df[["lon", "lat"]].where(here)     # 每小時的座標也留著，用來看測站有沒有搬家
+    hourly = df[["station_id", "ts", *vals, "lon", "lat"]].reset_index(drop=True)
     return stations.reset_index(drop=True), hourly, rep
 
 
 async def load(conn: asyncpg.Connection, stations: pd.DataFrame, hourly: pd.DataFrame, src: str) -> None:
     """整檔在同一個交易內寫入；重跑只會覆蓋相同的主鍵，不會變多。"""
-    cols = ["station_id", "ts", *VALUE_COLS.values()]
+    data = [*VALUE_COLS.values(), "lon", "lat"]
+    cols = ["station_id", "ts", *data]
     records = [
         (r[0], r[1].to_pydatetime(), *(None if v != v else float(v) for v in r[2:]), src)
         for r in hourly[cols].itertuples(index=False, name=None)
@@ -118,7 +121,7 @@ async def load(conn: asyncpg.Connection, stations: pd.DataFrame, hourly: pd.Data
         )
         await conn.execute("CREATE TEMP TABLE stage (LIKE moenv_hourly) ON COMMIT DROP")
         await conn.copy_records_to_table("stage", records=records, columns=[*cols, "src_file"])
-        sets = ", ".join(f"{c} = EXCLUDED.{c}" for c in [*VALUE_COLS.values(), "src_file"])
+        sets = ", ".join(f"{c} = EXCLUDED.{c}" for c in [*data, "src_file"])
         await conn.execute(
             f"INSERT INTO moenv_hourly SELECT * FROM stage ON CONFLICT (station_id, ts) DO UPDATE SET {sets}"
         )

@@ -11,6 +11,7 @@ OUT = ROOT / "out"
 RESULTS = Path(os.environ.get("RESULTS_DIR", str(ROOT / "results")))
 SAMPLE = DATA / "sample"
 RAW = DATA / "raw"
+EXCLUSIONS = DATA / "wind_exclusions.csv"
 SCHEMA_SQL = Path(__file__).resolve().parent.parent / "sql" / "schema.sql"
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://air:air-local-only@localhost:5432/air")
@@ -18,6 +19,7 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://air:air-local-only@l
 SOURCE_TEXT = "環境部環境資料開放平臺 aqx_p_488 空氣品質指標(AQI)(歷史資料)"
 DISCLAIMER = "方向提示，不是污染源判定"
 TZ = "Asia/Taipei"
+MIN_MOVE_KM = 0.1   # 座標一次改變超過 100 公尺就當成搬家；更小的當成座標寫法不同
 
 
 @dataclass(frozen=True)

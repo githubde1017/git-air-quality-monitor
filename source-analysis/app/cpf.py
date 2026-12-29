@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 import numpy as np
@@ -35,6 +35,7 @@ class CpfResult:
     ci_high: np.ndarray
     first: date                  # 實際用到的第一天與最後一天
     last: date
+    n_excluded: int = 0          # 風向異常、沒有採用的小時（原本會列入計算的）
 
     @property
     def flagged(self) -> np.ndarray:
@@ -82,13 +83,16 @@ def compute(ts: pd.Series, conc: np.ndarray, ws: np.ndarray, wd: np.ndarray, p: 
 
 
 def analyze_station(df: pd.DataFrame, p: CpfParams) -> dict[tuple[str, str], CpfResult]:
-    """df 需有 ts（台灣時區）、ws、wd 與各污染物欄位。"""
+    """df 需有 ts（台灣時區）、ws、wd 與各污染物欄位；有 excluded 欄時，標記的小時不採用，只計數。"""
     out: dict[tuple[str, str], CpfResult] = {}
     month = pd.DatetimeIndex(df["ts"]).month
     for season, months in SEASONS.items():
         part = df[np.isin(month, months)]
+        bad = part["excluded"].to_numpy(dtype=bool) if "excluded" in part else np.zeros(len(part), dtype=bool)
+        skipped, part = part[bad], part[~bad]
         for pol in POLLUTANTS:
+            lost = skipped[pol].notna() & skipped["wd"].notna() & (skipped["ws"] >= p.min_ws)
             r = compute(part["ts"], part[pol].to_numpy(), part["ws"].to_numpy(), part["wd"].to_numpy(), p)
             if r is not None:
-                out[(pol, season)] = r
+                out[(pol, season)] = replace(r, n_excluded=int(lost.sum()))
     return out
