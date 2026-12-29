@@ -19,11 +19,11 @@ jobs:
           APP_ROOT: ${{ github.workspace }}/source-analysis
         working-directory: source-analysis
         run: |
-          cp ../data/*.csv.gz data/raw/
-          time python batch_fetch.py 600 臺東縣,花蓮縣,連江縣,金門縣,澎湖縣
+          mkdir -p data/raw
+          python batch_fetch.py 400 高雄市
       - if: always()
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          mkdir -p data && cp source-analysis/data/raw/*.csv.gz data/ && ls data | wc -l && du -sh data
-          git add data && git commit -qm '探查資料：國家測站逐時資料（分批）' && git push -q
+          mkdir -p data-move && cp source-analysis/data/raw/*.csv.gz data-move/ && ls data-move | wc -l
+          git add data-move && git commit -qm '探查資料：高雄 2020 到 2021 逐時資料（鳳山搬遷前後）' && git push -q

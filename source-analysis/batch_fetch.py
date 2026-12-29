@@ -19,7 +19,7 @@ async def main() -> None:
     out = Path("data/raw")
     async with Counted(timeout=60) as client:
         for c in counties:
-            files = await fetch.fetch(c, "2023-12", "2026-11", out, client)
+            files = await fetch.fetch(c, "2020-01", "2021-12", out, client)
             print(f"== {c}：{len(files)} 個月，累計 {calls} 次呼叫", flush=True)
             await asyncio.sleep(3)
 
