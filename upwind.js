@@ -1,4 +1,4 @@
-// --- 上風範圍與歷史污染玫瑰圖 (v3.14.0) ---
+// --- 上風範圍與歷史污染玫瑰圖 (v3.15.0) ---
 // 點國家測站時，用最近一小時的風往來向畫扇形，標出範圍內也偏高的微型感測器。這是方向提示，不是污染源判定。
 // 方向以測站自己的風為準；附近的氣象署測站用來檢查這個方向可不可靠。測站沒有風的資料，或風受周圍影響 (LOCAL_WIND) 時，才由附近測站推估。
 // 沿用 scripts.js 的 map、national、stations、windText、isStale、nationalRepo、fetchPage；畫法在 rose.js。
@@ -18,9 +18,9 @@ const Upwind = (() => {
     const UNSURE_SHARE = 1 / 3;           // 相近的站不超過這個比例：方向標為不確定
     const EST_HALF_DEG = 45, EST_AGREE = 0.7;   // 推估的扇形畫寬一點；各站風向的一致度 (0–1) 低於此值就不推估
     // 風向不能代表大範圍的路邊測站，值是畫面上寫的原因。依據 02_data/street_wind.md。
-    // 68 中壢、140 林森：街道近地面的回流，風向成鏡像；71 復興：只量得到東西向，南北風被擋住
+    // 68 中壢、140 林森：街道近地面的回流，風向成鏡像；50 鳳山、71 復興：只量得到東西向，南北風被擋住
     // 這幾站的上風範圍由附近測站推估，歷史風向圖也不顯示 (圖是用它們自己的風算的，方向會錯)
-    const LOCAL_WIND = new Map([['68', '街道'], ['140', '街道'], ['71', '周圍環境']]);
+    const LOCAL_WIND = new Map([['68', '街道'], ['140', '街道'], ['50', '周圍環境'], ['71', '周圍環境']]);
     const siteNo = rec => rec.id.replace(/^moenv-/, ''), localWhy = rec => LOCAL_WIND.get(siteNo(rec));
     const WIND_GAP_MS = 60 * 60 * 1000;   // 兩邊的觀測時間最多差多少才比對
     const WIND_URL = window.CWA_WIND_URL || `https://raw.githubusercontent.com/${nationalRepo()}/rain-data/cwa-wind.json`;
