@@ -1,0 +1,38 @@
+# 一次性，不合併：全國月檔走完整的 Docker + PostGIS 流程，核對和公開版、本機重算是否相同。不推送資料、不用 secret。
+name: 歷史風向重算核對（一次性）
+on:
+  push:
+    branches: [claude/rose-recalc-probe]
+permissions:
+  contents: read
+jobs:
+  national:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, ref: claude/source-analysis-probe, path: probe }
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, ref: rose-data, path: live }
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, ref: moenv-data, path: now }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: cp probe/data/*.csv.gz source-analysis/data/raw/
+      - working-directory: source-analysis
+        run: docker compose build && docker compose up -d --wait
+      - name: 不排除時和公開版相同
+        run: |
+          cd source-analysis && docker compose exec -T app python -m app.cli analyze --no-screen && docker compose exec -T app python -m app.cli export && cd ..
+          node tools/compare-roses.mjs --old live/roses --new source-analysis/out/roses-raw --stations now/moenv-stations.json --same
+      - name: 排除後的結果
+        run: |
+          cd source-analysis && docker compose exec -T app python -m app.cli analyze && docker compose exec -T app python -m app.cli export && cd ..
+          node tools/publish-roses.mjs --stations now/moenv-stations.json
+          node tools/compare-roses.mjs --old live/roses --new source-analysis/out/roses --stations now/moenv-stations.json
+          cd source-analysis/out/roses && ls *.json | wc -l && sha256sum *.json
+      - if: failure()
+        working-directory: source-analysis
+        run: docker compose logs --tail 60
