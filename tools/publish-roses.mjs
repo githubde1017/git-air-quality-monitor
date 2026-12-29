@@ -80,7 +80,7 @@ try {
         // 先留一份現在線上的版本。第一次發布時還沒有這個分支，跳過
         const live = git(['ls-remote', remote, 'refs/heads/rose-data']).split(/\s/)[0];
         if (live) {
-            git(['fetch', '-q', '--no-tags', '--depth=1', remote, 'refs/heads/rose-data'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
+            git(['fetch', '-q', '--no-tags', remote, 'refs/heads/rose-data'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
             git(['push', '-q', '--force', remote, `${live}:refs/heads/rose-data-prev`], { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
             console.log(`原本的版本 ${live.slice(0, 7)} 已存到 rose-data-prev 分支`);
         }
