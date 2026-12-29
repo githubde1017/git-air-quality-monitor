@@ -148,6 +148,13 @@ body.rain-mode .btn-grid { grid-template-columns: 1fr 1fr; }
 .rain-mm { grid-column: 3; grid-row: 1 / 3; font-weight: bold; white-space: nowrap; }
 .rain-empty { padding: 12px; color: #666; font-size: 13px; }
 
+/* 贊助連結 (網址沒填時整塊不顯示)：放在側欄最底部，不擋地圖與資料 */
+.support { flex: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #eee; }
+.support[hidden] { display: none; }
+.support-link { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 1px solid #2c3e50; border-radius: 4px; background: #fff; color: #2c3e50; font-weight: bold; font-size: 14px; text-decoration: none; }
+.support-link:hover { background: #f7f9f9; }
+.support-note { margin-top: 6px; font-size: 12px; line-height: 1.5; color: #555; }
+
 /* 手機版適配 */
 @media (max-width: 768px) {
     body { flex-direction: column; }

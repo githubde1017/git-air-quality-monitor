@@ -21,6 +21,33 @@ const TW_TIME_FMT = new Intl.DateTimeFormat('zh-TW', {
     hour: '2-digit', minute: '2-digit', hour12: false
 });
 
+// --- 贊助連結 ---
+// 只開新分頁到收款平台，付款全在平台完成，本站不碰卡號，也不記錄誰按過。
+// 把平台給的贊助網址貼在下一行的引號裡。留空就整塊不顯示。
+const SUPPORT_URL = 'https://vocus.cc/pay/donate/@victoryourself?donateSourceType=exclusiveLink';
+
+// 只接受這些平台的贊助網址，貼錯就當作沒填，不會把人帶到別的地方。換平台時在這裡加一行
+const SUPPORT_PLATFORMS = {
+    'vocus.cc': { name: '方格子', path: /^\/pay\/donate\/@[A-Za-z0-9._-]+$/ },
+    'p.ecpay.com.tw': { name: '綠界', path: /^\/[A-Za-z0-9]+$/ },
+    'portaly.cc': { name: 'Portaly', path: /^\/[A-Za-z0-9._-]+\/support$/ }
+};
+function showSupport(text = SUPPORT_URL) {
+    let link = '', site = null;
+    try {
+        const url = new URL(text.trim());
+        site = Object.hasOwn(SUPPORT_PLATFORMS, url.host) ? SUPPORT_PLATFORMS[url.host] : null;
+        if (site && url.protocol === 'https:' && !url.username && site.path.test(url.pathname)) link = url.origin + url.pathname + url.search;
+    } catch { /* 沒填或不是網址 */ }
+    const a = document.getElementById('support-link');
+    if (link) {
+        a.href = link;
+        document.getElementById('support-platform').textContent = site.name;
+    } else a.removeAttribute('href');
+    document.getElementById('support').hidden = !link;
+}
+showSupport();
+
 // --- 1. 地圖初始化 (立即執行) ---
 // 上萬個點改用 Canvas 繪製 (preferCanvas + 共用 renderer)，避免上萬個 SVG 節點
 const canvasRenderer = L.canvas({ padding: 0.5 });
