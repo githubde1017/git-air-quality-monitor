@@ -1,6 +1,6 @@
-// --- 上風範圍與歷史污染玫瑰圖 (v3.13.0) ---
+// --- 上風範圍與歷史污染玫瑰圖 (v3.14.0) ---
 // 點國家測站時，用最近一小時的風往來向畫扇形，標出範圍內也偏高的微型感測器。這是方向提示，不是污染源判定。
-// 方向以測站自己的風為準；附近的氣象署測站用來檢查這個方向可不可靠。測站沒有風的資料，或量到的是路邊回流 (STREET_WIND) 時，才由附近測站推估。
+// 方向以測站自己的風為準；附近的氣象署測站用來檢查這個方向可不可靠。測站沒有風的資料，或風受周圍影響 (LOCAL_WIND) 時，才由附近測站推估。
 // 沿用 scripts.js 的 map、national、stations、windText、isStale、nationalRepo、fetchPage；畫法在 rose.js。
 const Upwind = (() => {
     // 都是起始值，不是法規或文獻值
@@ -17,10 +17,11 @@ const Upwind = (() => {
     const MIN_NEAR = 2;                   // 至少幾站才下判斷
     const UNSURE_SHARE = 1 / 3;           // 相近的站不超過這個比例：方向標為不確定
     const EST_HALF_DEG = 45, EST_AGREE = 0.7;   // 推估的扇形畫寬一點；各站風向的一致度 (0–1) 低於此值就不推估
-    // 路邊測站量到近地面的回流，風向和大範圍的風成鏡像：68 中壢、140 林森。依據 02_data/street_wind.md。
-    // 這兩站的上風範圍由附近測站推估，歷史風向圖也不顯示 (圖是用它們自己的風算的，方向會錯)
-    const STREET_WIND = new Set(['68', '140']);
-    const siteNo = rec => rec.id.replace(/^moenv-/, ''), isStreet = rec => STREET_WIND.has(siteNo(rec));
+    // 風向不能代表大範圍的路邊測站，值是畫面上寫的原因。依據 02_data/street_wind.md。
+    // 68 中壢、140 林森：街道近地面的回流，風向成鏡像；71 復興：只量得到東西向，南北風被擋住
+    // 這幾站的上風範圍由附近測站推估，歷史風向圖也不顯示 (圖是用它們自己的風算的，方向會錯)
+    const LOCAL_WIND = new Map([['68', '街道'], ['140', '街道'], ['71', '周圍環境']]);
+    const siteNo = rec => rec.id.replace(/^moenv-/, ''), localWhy = rec => LOCAL_WIND.get(siteNo(rec));
     const WIND_GAP_MS = 60 * 60 * 1000;   // 兩邊的觀測時間最多差多少才比對
     const WIND_URL = window.CWA_WIND_URL || `https://raw.githubusercontent.com/${nationalRepo()}/rain-data/cwa-wind.json`;
     // 海拔 50 公尺以上的國家測站 (公尺)；資料檔沒有海拔，由公開高程圖磚 (AWS Terrain Tiles) 查得。沒列的都在 50 公尺以下，新設的山區測站要補上
@@ -84,8 +85,8 @@ const Upwind = (() => {
 
     // 最後要畫的扇形：自己有風就照自己的風畫，並附上鄰站比對；自己沒有風的資料、或是路邊測站，才由鄰站推估
     function plan(rec, now = Date.now(), src = wind) {
-        const own = wedge(rec, now), street = isStreet(rec) && !isStale(rec.time, now, NATIONAL_STALE_MS);
-        const w = street ? { ok: false, missing: true, reason: '本站的風受街道影響，附近測站資料不足，不畫上風範圍' } : own;
+        const own = wedge(rec, now), local = isStale(rec.time, now, NATIONAL_STALE_MS) ? undefined : localWhy(rec), why = local && `本站的風受${local}影響`;
+        const w = local ? { ok: false, missing: true, reason: `${why}，附近測站資料不足，不畫上風範圍` } : own;
         if (!w.ok && !w.missing) return w;
         const near = neighbours(rec, now, src);
         if (w.ok) {
@@ -96,10 +97,10 @@ const Upwind = (() => {
         }
         if (near.length < MIN_NEAR) return w;
         const m = meanDir(near);
-        if (m.agree < EST_AGREE) return { ...w, reason: `${street ? '本站的風受街道影響' : '無風向資料'}，附近測站風向不一致，不畫上風範圍` };
+        if (m.agree < EST_AGREE) return { ...w, reason: `${why ?? '無風向資料'}，附近測站風向不一致，不畫上風範圍` };
         for (const s of near) s.similar = angleDiff(s.wd, m.dir) <= SIMILAR_DEG;
         const ws = Math.round(median(near.map(s => s.ws)) * 10) / 10;
-        return { ok: true, estimated: true, street, dir: m.dir, ws, km: reach(ws), half: EST_HALF_DEG, near, similar: near.filter(s => s.similar).length, windTime: src.time };
+        return { ok: true, estimated: true, local, dir: m.dir, ws, km: reach(ws), half: EST_HALF_DEG, near, similar: near.filter(s => s.similar).length, windTime: src.time };
     }
 
     const hhmm = t => formatTW(t).match(/\d{1,2}:\d{2}/)?.[0] ?? '';
@@ -112,7 +113,7 @@ const Upwind = (() => {
             return `${own}；${why}`;
         }
         const n = w.near.length, first = w.near[0], nearest = `最近 ${first.name} ${first.km.toFixed(1)} 公里`;
-        if (w.estimated) return `${w.street ? '本站的風受街道影響，改' : '本站沒有風向資料，'}由附近 ${n} 個氣象署測站推估（${hhmm(w.windTime)}，${nearest}）`;
+        if (w.estimated) return `${w.local ? `本站的風受${w.local}影響，改` : '本站沒有風向資料，'}由附近 ${n} 個氣象署測站推估（${hhmm(w.windTime)}，${nearest}）`;
         const count = w.similar === n ? '風向都相近' : `${w.similar ? `${w.similar} 站風向相近、` : ''}${n - w.similar} 站不同（橘色箭頭）`;
         return `${own}；氣象署 ${hhmm(w.windTime)}，10 公里內 ${n} 站：${count}，${nearest}`;
     }
@@ -317,7 +318,7 @@ const Upwind = (() => {
         }
         box.insertBefore(line, trendBox);
         const id = siteNo(rec);
-        if (isStreet(rec)) return;
+        if (localWhy(rec)) return;
         if (roses.ids) { if (roses.ids.has(id)) addTabs(box, trendBox, id); return; }
         // 目錄晚一步到：請彈窗重建一次 (update 會重新呼叫 buildNationalPopup，這時目錄已在，直接走上一行，不會再重建)
         roseIndex().then(() => { if (roses.ids?.has(id)) nationalMarkers.get(rec.id)?.getPopup()?.update(); });
