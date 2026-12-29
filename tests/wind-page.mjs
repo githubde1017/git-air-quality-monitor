@@ -15,17 +15,17 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
     const around = dirs => dirs.map((wd, i) => [`鄰${i + 1}`, i * 55, 2 + i, 20, 2, wd]);
 
     const st = (id, over) => ({ id, name: `測站${id}`, county: '高雄市', pm25: 20, aqi: 60, status: '普通', pollutant: '細懸浮微粒', pm10: 40, o3: 30, o3_8: 30, no2: 20, so2: 3, co: 0.4, ws: 2.5, wd: 315, time, ...O, ...over });
-    const list = [st('1'), st('2', { lat: 23.5, ws: null, wd: null }), st('3', { lat: 24.2, wd: null }), st('4', { lat: 24.6 }), st('5', { lat: 23.1, ws: 0.6 }), st('140', { lat: 25.1, wd: 90 }), st('71', { lat: 22.1, wd: 270 })];
+    const list = [st('1'), st('2', { lat: 23.5, ws: null, wd: null }), st('3', { lat: 24.2, wd: null }), st('4', { lat: 24.6 }), st('5', { lat: 23.1, ws: 0.6 }), st('140', { lat: 25.1, wd: 90 }), st('71', { lat: 22.1, wd: 270 }), st('50', { lat: 21.6, wd: 270 })];
     const doc = { source: 'test', fetchedAt: time, latest: time, count: list.length, stations: list };
     const at = lat => ({ lat, lng: O.lng });
     // 1 號：6 站只有 1 站相近；2 號：缺風，3 站一致；3 號：缺風，2 站相反；4 號：3 站都相近；5 號：弱風，旁邊有風
     const windDoc = { schema_version: 1, source: 'test', fetchedAt: time, time, fields: ['name', 'lat', 'lng', 'alt', 'ws', 'wd'], stations: [
-        ...around([320, 90, 100, 180, 200, 60]).map(r => row(r)), ...around([350, 10, 5]).map(r => row(r, at(23.5))), ...around([0, 180]).map(r => row(r, at(24.2))), ...around([300, 330, 315]).map(r => row(r, at(24.6))), ...around([90, 95]).map(r => row(r, at(23.1))), ...around([350, 10, 5]).map(r => row(r, at(25.1))), ...around([350, 10, 5]).map(r => row(r, at(22.1)))] };
+        ...around([320, 90, 100, 180, 200, 60]).map(r => row(r)), ...around([350, 10, 5]).map(r => row(r, at(23.5))), ...around([0, 180]).map(r => row(r, at(24.2))), ...around([300, 330, 315]).map(r => row(r, at(24.6))), ...around([90, 95]).map(r => row(r, at(23.1))), ...around([350, 10, 5]).map(r => row(r, at(25.1))), ...around([350, 10, 5]).map(r => row(r, at(22.1))), ...around([350, 10, 5]).map(r => row(r, at(21.6)))] };
     const reqs = [];
     let mode = 'ok', delay = 0;
     const wind = async u => { reqs.push(u.pathname); await wait(delay); return mode === 'ok' ? { body: JSON.stringify(windDoc), headers: { 'Content-Type': 'application/json' } } : { status: 404, body: 'not found' }; };
     const pages = [{ skip: 0, json: { value: [{ '@iot.id': 1, Thing: { name: '感測器', properties: { city: '高雄市' }, Locations: [{ location: { coordinates: [O.lng, O.lat + 0.01] } }] }, Observations: [{ result: 20, phenomenonTime: new Date(NOW - 60000).toISOString() }] }] } }];
-    const rose = u => ({ body: JSON.stringify(u.pathname.endsWith('/index.json') ? { schema_version: 1, station_ids: ['1', '2', '140', '71'] } : fakeRoseFile('1')), headers: { 'Content-Type': 'application/json' } });   // 有歷史風向分頁時彈窗最高
+    const rose = u => ({ body: JSON.stringify(u.pathname.endsWith('/index.json') ? { schema_version: 1, station_ids: ['1', '2', '140', '71', '50'] } : fakeRoseFile('1')), headers: { 'Content-Type': 'application/json' } });   // 有歷史風向分頁時彈窗最高
     const page = await openPage(pages, { national: nationalApi(doc), wind, rose });
     await page.waitFor(waitDone);
 
@@ -56,6 +56,10 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
         ['復興：自己弱風也照樣由鄰站推估', { ws: 0.5, wd: 110, id: 'moenv-71' }, around([350, 10]), { dir: 0, estimated: true, local: '周圍環境' }],
         ['復興：鄰站不一致，不推估，也不退回自己的風', { ...own, id: 'moenv-71' }, around([0, 180]), null, 0, '受周圍環境影響，附近測站風向不一致'],
         ['復興：鄰站不足，不推估，也不退回自己的風', { ...own, id: 'moenv-71' }, around([0]), null, 0, '受周圍環境影響，附近測站資料不足'],
+        ['鳳山：吹北風時自己記成西風，改由鄰站推估', { ...own, wd: 265, id: 'moenv-50' }, around([350, 10]), { dir: 0, half: 45, estimated: true, local: '周圍環境', km: 7.2 }],
+        ['鳳山：自己弱風也照樣由鄰站推估', { ws: 0.8, wd: 265, id: 'moenv-50' }, around([350, 10]), { dir: 0, estimated: true, local: '周圍環境' }],
+        ['鳳山：鄰站不一致，不推估，也不退回自己的風', { ...own, id: 'moenv-50' }, around([0, 180]), null, 0, '受周圍環境影響，附近測站風向不一致'],
+        ['鳳山：鄰站不足，不推估，也不退回自己的風', { ...own, id: 'moenv-50' }, around([0]), null, 0, '受周圍環境影響，附近測站資料不足'],
         ['同縣市的其他測站 (前鎮) 不受影響，照自己的風', { ...own, id: 'moenv-57' }, around([350, 10]), { dir: 0, estimated: false, local: false, n: 2 }],
         ['路邊測站：自己的資料過期，不推估', { ...own, age: 4, id: 'moenv-140' }, around([0, 0]), null, 0, '資料已過期']
     ];
@@ -85,6 +89,8 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
     check('路邊測站：目錄裡有玫瑰圖也不顯示歷史風向分頁，其他站照常', tabs === 0 && tabs2 === 1, JSON.stringify([tabs, tabs2]));
     const o7 = await open(page, 71), tabs3 = await page.evaluate(`document.querySelectorAll('.nat-tabs').length`);
     check('復興：上風範圍照鄰站推估、原因寫周圍環境，不顯示歷史風向分頁，彈窗仍顯示實測的風', o7.wedge === 1 && tabs3 === 0 && ['北風（2°）', '本站的風受周圍環境影響，改由附近 3 個氣象署測站推估', DISCLAIMER].every(t => o7.chip.includes(t)) && o7.popup.includes('推估的上風範圍') && o7.popup.includes('西風'), JSON.stringify([o7, tabs3]));
+    const o8 = await open(page, 50), tabs4 = await page.evaluate(`document.querySelectorAll('.nat-tabs').length`);
+    check('鳳山：上風範圍照鄰站推估、原因寫周圍環境，不顯示歷史風向分頁，彈窗仍顯示實測的風', o8.wedge === 1 && tabs4 === 0 && ['北風（2°）', '本站的風受周圍環境影響，改由附近 3 個氣象署測站推估', DISCLAIMER].every(t => o8.chip.includes(t)) && o8.popup.includes('推估的上風範圍') && o8.popup.includes('西風'), JSON.stringify([o8, tabs4]));
     check('箭頭不擋點擊；10 分鐘內只下載一次', reqs.length === 1 && await page.evaluate(`[...document.querySelectorAll('.leaflet-upwind-pane, .upwind-arrow')].every(e => getComputedStyle(e).pointerEvents === 'none')`), String(reqs.length));
     await open(page, 1);
     check('按 × 後箭頭一起收掉', await page.evaluate(`(() => { document.querySelector('.upwind-close').click(); return document.querySelectorAll('.upwind-arrow').length === 0; })()`));
@@ -122,8 +128,8 @@ export async function windPageChecks({ ROOT, NOW, openPage, check, noErrors, wai
     delay = 0; mode = 'missing';
     const p3 = await openPage(pages, { national: nationalApi(doc), wind });
     await p3.waitFor(waitDone);
-    const f1 = await open(p3, 1), f2 = await open(p3, 2), f3 = await open(p3, 140), f4 = await open(p3, 71);
-    check('抓不到氣象署的風：路邊測站不畫，也不退回自己的風', f3.wedge === 0 && f3.popup.includes('本站的風受街道影響') && f4.wedge === 0 && f4.popup.includes('本站的風受周圍環境影響'), JSON.stringify([f3, f4]));
+    const f1 = await open(p3, 1), f2 = await open(p3, 2), f3 = await open(p3, 140), f4 = await open(p3, 71), f5 = await open(p3, 50);
+    check('抓不到氣象署的風：路邊測站不畫，也不退回自己的風', f3.wedge === 0 && f3.popup.includes('本站的風受街道影響') && [f4, f5].every(f => f.wedge === 0 && f.popup.includes('本站的風受周圍環境影響')), JSON.stringify([f3, f4, f5]));
     check('抓不到氣象署的風：退回只用測站自己的風，並寫明沒有比對', f1.wedge === 1 && f1.arrows.length === 0 && f1.chip.includes('西北風') && f1.chip.includes('9.0 公里') && f1.chip.includes('氣象署風資料暫時無法取得') && !f1.chip.includes('不確定') && f2.wedge === 0 && f2.popup.includes('無風向資料'), JSON.stringify([f1, f2]));
     const errs = p3.errors.filter(e => !e.includes('404'));
     check('抓不到氣象署的風：除了 404 本身沒有其他錯誤', errs.length === 0, errs.join(' | '));
