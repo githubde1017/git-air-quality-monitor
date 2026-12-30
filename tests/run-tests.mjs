@@ -95,8 +95,8 @@ try {
     {
         const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
         const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
-        check('index.html 標題為 v3.18.0', /<title>[^<]*v3\.18\.0<\/title>/.test(html));
-        check('README 版本與標題一致 (v3.18.0)', /^# .*v3\.18\.0/m.test(readme));
+        check('index.html 標題為 v3.18.1', /<title>[^<]*v3\.18\.1<\/title>/.test(html));
+        check('README 版本與標題一致 (v3.18.1)', /^# .*v3\.18\.1/m.test(readme));
         const sris = await cdnSriMap();
         for (const [src, hash] of Object.entries(sris)) {
             const re = new RegExp(`(?:src|href)="${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+integrity="${hash.replace(/[+/]/g, m => '\\' + m)}"\\s+crossorigin="anonymous"`);
@@ -566,11 +566,12 @@ try {
                 nationalRepo({ hostname: 'githubde1017.github.io', pathname: '/git-air-quality-monitor/' }),
                 nationalRepo({ hostname: 'githubde1017.github.io', pathname: '/git-air-quality-monitor/index.html' }),
                 nationalRepo({ hostname: 'someone.github.io', pathname: '/my-fork/' }),
-                nationalRepo({ hostname: 'githubde1017.github.io', pathname: '/index.html' }),
+                nationalRepo({ hostname: 'my-org.github.io', pathname: '/' }),
+                nationalRepo({ hostname: 'my-org.github.io', pathname: '/index.html' }),
                 nationalRepo({ hostname: '127.0.0.1', pathname: '/' }),
                 nationalRepo({ hostname: 'airq.example.tw', pathname: '/' })]`);
-            check('國家測站資料網址依 GitHub Pages 網址推出 repo (改名、fork 免改程式)，其他網域用預設',
-                JSON.stringify(repos) === JSON.stringify(['githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor', 'someone/my-fork', 'githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor']), JSON.stringify(repos));
+            check('國家測站資料網址依 GitHub Pages 網址推出 repo (改名、fork、組織根網址免改程式)，其他網域用預設',
+                JSON.stringify(repos) === JSON.stringify(['githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor', 'someone/my-fork', 'my-org/my-org.github.io', 'my-org/my-org.github.io', 'githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor']), JSON.stringify(repos));
             check('國家測站：狀態列顯示站數與發布時間 (台灣時間)', v.info === '環境部國家測站：5 站，發布時間 2026/12/12 15:30', v.info);
             // 資料分支本身含重複站 (舊版工具產生)：網頁端也要去重
             const dd = await page.evaluate(`(async () => { const orig = window.fetch; const doc = ${JSON.stringify((() => { const d = natDoc(NAT_FRESH); d.stations = [...d.stations, ...d.stations]; return d; })())};
