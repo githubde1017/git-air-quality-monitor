@@ -6,8 +6,11 @@
 # 在 main 以外的分支手動執行時，發布到 rain-data-preview，不會動到網站正在用的資料。
 name: 氣象署雨量資料
 
-# 2026-12-30 網站搬到 taiwan-air-quality-map/taiwan-air-quality-map.github.io，這裡不再自動抓資料，只保留手動執行。
+# 2026-12-30 網站搬到 taiwan-air-quality-map/taiwan-air-quality-map.github.io，這裡拿掉定時排程，只在國家測站流程手動執行後接著跑。
 on:
+  workflow_run:
+    workflows: [環境部國家測站資料]
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}

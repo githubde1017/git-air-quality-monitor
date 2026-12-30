@@ -86,11 +86,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # 2026-12-30 網站搬到 https://taiwan-air-quality-map.github.io/ ，舊網址只發布搬家說明頁；程式留著備查
-      - name: 只放搬家說明頁
+      # 2026-12-30 網站搬到 https://taiwan-air-quality-map.github.io/ ，舊網址首頁換成搬家說明頁（moved/index.html）；
+      # 程式檔照放，還留著舊首頁快取的瀏覽器才不會壞掉
+      - name: 只放網站需要的檔案
         run: |
           mkdir _site
-          cp moved/index.html _site/
+          cp index.html scripts.js rain.js rose.js upwind.js styles.css holidays.js solar-terms.js _site/
+          cat moved/index.html > _site/index.html
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5
