@@ -1,5 +1,7 @@
 # TWIoT PM2.5 科技巡檢系統 (v3.18.0)
 
+> **已搬家（2026-12-30）**：網站在 https://taiwan-air-quality-map.github.io/ ，程式在 https://github.com/taiwan-air-quality-map/taiwan-air-quality-map.github.io 。這個 repo 只留搬家說明頁和舊紀錄，不再自動抓資料。
+
 ## 📋 系統簡介
 
 本系統是一款環境監測用的物聯網（IoT）可視化平台。系統整合全台微型感測器數據，以分頁並行抓取 PM2.5 最新觀測值，並標示資料是否過期。

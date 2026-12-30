@@ -6,14 +6,8 @@
 # 在 main 以外的分支手動執行時，發布到 rain-data-preview，不會動到網站正在用的資料。
 name: 氣象署雨量資料
 
+# 2026-12-30 網站搬到 taiwan-air-quality-map/taiwan-air-quality-map.github.io，這裡不再自動抓資料，只保留手動執行。
 on:
-  # 主要觸發：接在「環境部國家測站資料」後面跑。那支由電腦上的排程每 20 分鐘觸發，GitHub 自己的排程常整輪跳過。
-  # 不管它成功或失敗都接著跑，兩種資料互不影響。workflow_run 只有在本檔合併到預設分支後才會生效
-  workflow_run:
-    workflows: [環境部國家測站資料]
-    types: [completed]
-  schedule:
-    - cron: '2,22,42 * * * *'   # 備援：電腦關機時靠這個，會有延遲或漏跑
   workflow_dispatch:
 
 permissions: {}
