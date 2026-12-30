@@ -571,7 +571,7 @@ try {
                 nationalRepo({ hostname: '127.0.0.1', pathname: '/' }),
                 nationalRepo({ hostname: 'airq.example.tw', pathname: '/' })]`);
             check('國家測站資料網址依 GitHub Pages 網址推出 repo (改名、fork、組織根網址免改程式)，其他網域用預設',
-                JSON.stringify(repos) === JSON.stringify(['githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor', 'someone/my-fork', 'my-org/my-org.github.io', 'my-org/my-org.github.io', 'githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor']), JSON.stringify(repos));
+                JSON.stringify(repos) === JSON.stringify(['githubde1017/git-air-quality-monitor', 'githubde1017/git-air-quality-monitor', 'someone/my-fork', 'my-org/my-org.github.io', 'my-org/my-org.github.io', 'taiwan-air-quality-map/taiwan-air-quality-map.github.io', 'taiwan-air-quality-map/taiwan-air-quality-map.github.io']), JSON.stringify(repos));
             check('國家測站：狀態列顯示站數與發布時間 (台灣時間)', v.info === '環境部國家測站：5 站，發布時間 2026/12/12 15:30', v.info);
             // 資料分支本身含重複站 (舊版工具產生)：網頁端也要去重
             const dd = await page.evaluate(`(async () => { const orig = window.fetch; const doc = ${JSON.stringify((() => { const d = natDoc(NAT_FRESH); d.stations = [...d.stations, ...d.stations]; return d; })())};

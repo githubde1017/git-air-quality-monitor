@@ -5,7 +5,7 @@
 # PowerShell 5.1 相容。結束碼：0 成功、1 失敗。
 [CmdletBinding()]
 param(
-    [string]$Repo = 'githubde1017/git-air-quality-monitor',
+    [string]$Repo = 'taiwan-air-quality-map/taiwan-air-quality-map.github.io',
     [string]$Workflow = 'moenv-data.yml',
     [string]$Ref = 'main',
     [string]$TokenFile = (Join-Path $env:USERPROFILE '.airq\gh_dispatch_token.xml'),

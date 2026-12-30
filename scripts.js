@@ -147,7 +147,7 @@ const API_URL = 'https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastream
 // 環境部國家測站 (aqx_p_432)：由 GitHub Actions 每 20 分鐘帶 API key 抓取，發布到 moenv-data 分支；網頁只讀公開 JSON，不接觸 key
 // 部署在 GitHub Pages 時依網址推出 repo，改名、fork 或搬到組織都不用改程式：<帳號>.github.io/<repo>/ 讀 <帳號>/<repo>，
 // 根網址 <帳號>.github.io/ 讀 <帳號>/<帳號>.github.io；本機或其他網域用預設 repo
-const NATIONAL_REPO_DEFAULT = 'githubde1017/git-air-quality-monitor';
+const NATIONAL_REPO_DEFAULT = 'taiwan-air-quality-map/taiwan-air-quality-map.github.io';
 function nationalRepo(loc = window.location) {
     const m = /^([a-z0-9-]+)\.github\.io$/i.exec(loc.hostname);
     const seg = loc.pathname.split('/').filter(Boolean)[0];

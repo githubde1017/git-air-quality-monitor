@@ -6,14 +6,16 @@ GitHub 內建排程常常整輪跳過，這組腳本讓你的 Windows 電腦每 
 
 1. 開 https://github.com/settings/personal-access-tokens/new
 2. Token name：`airq-moenv-dispatch`；Expiration：自選（到期後重跑第 3 節換 token）
-3. Repository access：**Only select repositories** → 只選 `git-air-quality-monitor`
-4. Permissions → Repository permissions → **Actions：Read and write**（其他都不要開）
-5. 按 Generate token，複製 `github_pat_` 開頭的那串（只會顯示一次）
+3. Resource owner：選組織 **taiwan-air-quality-map**（token 只能用在一個帳號或組織底下）
+4. Repository access：**Only select repositories** → 只選 `taiwan-air-quality-map.github.io`
+5. Permissions → Repository permissions → **Actions：Read and write**（其他都不要開）
+6. 按 Generate token，複製 `github_pat_` 開頭的那串（只會顯示一次）
 
 ## 2. 安裝（一般 PowerShell，不用系統管理員）
 
 ```powershell
-cd F:\airq-wt-moenv-dispatch\tools\local
+git clone --depth 1 https://github.com/taiwan-air-quality-map/taiwan-air-quality-map.github.io F:\taiwan-air-quality-map
+cd F:\taiwan-air-quality-map\tools\local
 .\install-moenv-dispatch.ps1
 ```
 

@@ -54,7 +54,7 @@ $secure | Export-Clixml -Path $tmpToken
 if ($LASTEXITCODE -ne 0) {
     Remove-Item -LiteralPath $tmpToken -Force -ErrorAction SilentlyContinue
     $state = if ($hasTask) { '原本的 token 與排程維持不變' } else { '排程沒有建立' }
-    throw "試觸發失敗：請確認 token 只選了 githubde1017/git-air-quality-monitor、權限 Actions 為 Read and write，且沒過期。$state。"
+    throw "試觸發失敗：請確認 token 的 Resource owner 是 taiwan-air-quality-map、只選了 taiwan-air-quality-map/taiwan-air-quality-map.github.io、權限 Actions 為 Read and write，且沒過期。$state。"
 }
 # 3. 換上腳本與 token
 Copy-Item -LiteralPath $Source -Destination $Target -Force
